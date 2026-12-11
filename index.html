@@ -1,0 +1,538 @@
+<!DOCTYPE html>
+<html lang="pt">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0b0e12">
+<title>Controle de Ganhos</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg">
+<style>
+:root{--bg:#0b0e12;--card:#151a21;--card2:#1e252f;--line:#2b3542;--tx:#f3f6f9;--mut:#9aa8b8;--ac:#2ee59d;--ac2:#ffcc4d;--r:14px}
+*{box-sizing:border-box;margin:0;padding:0}
+html{-webkit-text-size-adjust:100%}
+[hidden]{display:none!important}
+body{background:var(--bg);color:var(--tx);font:16px/1.35 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;padding-bottom:calc(160px + env(safe-area-inset-bottom))}
+main{max-width:640px;margin:0 auto;padding:12px}
+h2{font-size:22px;margin:4px 0 12px}
+h3{font-size:15px;color:var(--mut);text-transform:uppercase;letter-spacing:.04em;margin:18px 0 8px}
+button{font:inherit;color:inherit;border:0;background:none;cursor:pointer;-webkit-tap-highlight-color:transparent;touch-action:manipulation}
+input,select{font:inherit;color:var(--tx);background:var(--card2);border:1px solid var(--line);border-radius:10px;padding:10px 12px;min-height:48px;width:100%}
+input:focus,select:focus,button:focus-visible{outline:2px solid var(--ac);outline-offset:1px}
+label{display:block;color:var(--mut);font-size:14px}
+label>input,label>select{margin-top:4px}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.btn{min-height:52px;padding:0 18px;border-radius:var(--r);background:var(--card2);border:1px solid var(--line);font-weight:700;width:100%}
+.btn.pri{background:var(--ac);color:#04140c;border:0}
+.btns{display:grid;gap:8px;margin-top:12px}
+.chip{min-height:40px;padding:0 14px;border-radius:999px;background:var(--card2);border:1px solid var(--line);font-weight:600;font-size:14px}
+
+/* Lançar */
+.datebar{display:grid;grid-template-columns:56px 1fr 56px;gap:8px;margin-bottom:12px}
+.ico{height:60px;border-radius:var(--r);background:var(--card);font-size:30px;font-weight:700}
+.datepick{position:relative;height:60px;border-radius:var(--r);background:var(--card);display:flex;flex-direction:column;align-items:center;justify-content:center;color:var(--tx);font-size:18px;font-weight:700}
+.datepick small{color:var(--mut);font-weight:500;font-size:13px}
+.datepick small.hoje{color:var(--ac)}
+.datepick input{position:absolute;inset:0;opacity:0;min-height:0;margin:0;cursor:pointer}
+.item{display:grid;grid-template-columns:1fr auto;gap:6px 10px;align-items:center;background:var(--card);border-radius:var(--r);padding:12px;margin-bottom:8px;border:1px solid transparent}
+.item.on{border-color:rgba(46,229,157,.5)}
+.nm b{display:block;font-size:17px}
+.nm small{color:var(--mut);font-size:13px}
+.subw{display:flex;align-items:center;gap:6px;margin-top:2px}
+.item:not(.on) .sub{color:var(--mut)}
+.sub{font-weight:800;color:var(--ac);font-size:17px;font-variant-numeric:tabular-nums}
+.ctl{display:flex;align-items:center;gap:6px}
+.ctl button{width:52px;height:52px;border-radius:12px;background:var(--card2);font-size:28px;font-weight:700;line-height:1}
+.ctl .p{background:var(--ac);color:#04140c}
+.ctl input{width:54px;text-align:center;font-size:21px;font-weight:800;padding:0}
+.val{width:132px;text-align:right;font-size:19px;font-weight:700}
+.tot{width:104px;min-height:36px;padding:4px 8px;font-weight:800;color:var(--ac);text-align:right;font-variant-numeric:tabular-nums}
+.tot.man{color:var(--ac2);border-color:var(--ac2)}
+.reset{width:36px;height:36px;border-radius:10px;background:var(--card2);color:var(--ac2);font-size:18px}
+.recw{display:flex;flex-direction:column;align-items:flex-end;gap:6px}
+.item.rec{border-color:var(--line)}
+.savebar{position:fixed;left:0;right:0;bottom:calc(64px + env(safe-area-inset-bottom));background:rgba(11,14,18,.96);backdrop-filter:blur(8px);border-top:1px solid var(--line);padding:10px max(12px,calc((100% - 616px)/2));display:flex;gap:12px;align-items:center;justify-content:space-between;z-index:5}
+.savebar small{display:block;color:var(--mut);font-size:13px}
+.savebar b{font-size:28px;font-variant-numeric:tabular-nums}
+#salvar{height:58px;padding:0 26px;border-radius:var(--r);background:var(--ac);color:#04140c;font-weight:800;font-size:18px}
+#salvar.dirty{box-shadow:0 0 0 3px var(--ac2)}
+.tabs{position:fixed;bottom:0;left:0;right:0;height:calc(64px + env(safe-area-inset-bottom));padding-bottom:env(safe-area-inset-bottom);display:grid;grid-template-columns:repeat(3,1fr);background:var(--card);border-top:1px solid var(--line);z-index:5}
+.tabs button{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;font-size:13px;color:var(--mut);font-weight:600}
+.tabs button[aria-current=page]{color:var(--ac)}
+.tabs svg{width:24px;height:24px}
+#toast{position:fixed;left:50%;top:16px;transform:translate(-50%,-90px);background:var(--ac);color:#04140c;font-weight:800;padding:12px 20px;border-radius:999px;transition:transform .25s;z-index:9}
+#toast.show{transform:translate(-50%,0)}
+
+/* Relatórios */
+.seg{display:grid;grid-template-columns:1fr 1fr;background:var(--card);border-radius:var(--r);padding:4px;margin-bottom:8px}
+.seg button{min-height:44px;border-radius:10px;font-weight:700;color:var(--mut)}
+.seg button[aria-pressed=true]{background:var(--card2);color:var(--tx)}
+.quick{display:flex;gap:8px;margin:8px 0}
+.kpis{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:12px 0}
+.kpi{background:var(--card);border-radius:var(--r);padding:12px 10px}
+.kpi small{color:var(--mut);display:block;font-size:12px}
+.kpi b{font-size:17px;font-variant-numeric:tabular-nums}
+.kpi.ok b{color:var(--ac)}
+.kpi.pend b{color:var(--ac2)}
+.scroll{overflow-x:auto;background:var(--card);border-radius:var(--r);padding:4px 10px}
+table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums;font-size:15px}
+th,td{padding:9px 6px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}
+th{color:var(--mut);font-size:12px;font-weight:600}
+th:first-child,td:first-child{text-align:left}
+tfoot td{font-weight:800;border-bottom:0}
+#t-dias tbody tr{cursor:pointer}
+.vazio{color:var(--mut);padding:14px 4px}
+.printonly{display:none}
+
+/* Config */
+.cfg{background:var(--card);border-radius:var(--r);padding:12px;margin-bottom:8px;display:grid;gap:8px}
+.cfg .c-nome{font-weight:700;font-size:17px}
+.chk{display:flex;align-items:center;gap:10px;color:var(--tx);font-size:15px;min-height:36px}
+.chk input{width:22px;height:22px;min-height:0;accent-color:var(--ac);margin:0}
+.nota{color:var(--mut);font-size:13px;margin-top:6px}
+
+@media print{
+  body{background:#fff;color:#000;padding:0;font-size:12px}
+  main{max-width:none;padding:0}
+  .tabs,.savebar,.noprint,#toast{display:none!important}
+  .printonly{display:block}
+  .kpi,.scroll{background:#fff;border:1px solid #999;color:#000}
+  .kpi small,th,h3{color:#333}
+  .kpi.ok b,.kpi.pend b{color:#000}
+  .scroll{overflow:visible;padding:0 4px}
+  th,td{border-color:#bbb;padding:4px;font-size:11px}
+}
+</style>
+</head>
+<body>
+<main>
+  <!-- LANÇAR -->
+  <section id="v-lancar">
+    <div class="datebar">
+      <button id="prev" class="ico" aria-label="Dia anterior">‹</button>
+      <label class="datepick"><span id="dlabel"></span><small id="dsub"></small><input type="date" id="dinput" aria-label="Escolher data"></label>
+      <button id="next" class="ico" aria-label="Próximo dia">›</button>
+    </div>
+    <div id="itens"></div>
+    <div class="item rec">
+      <div class="nm"><b>Recebido</b><small id="recinfo"></small></div>
+      <div class="recw"><input id="rec" class="val" inputmode="decimal" placeholder="0,00" aria-label="Recebido em euros"><button id="recall" class="chip">= Total do dia</button></div>
+    </div>
+    <button id="irhoje" class="chip" hidden>Voltar para hoje</button>
+  </section>
+
+  <!-- RELATÓRIOS -->
+  <section id="v-rel" hidden>
+    <h2 class="noprint">Relatórios</h2>
+    <div class="noprint">
+      <div class="seg"><button data-m="mes" aria-pressed="true">Mês</button><button data-m="per" aria-pressed="false">Período</button></div>
+      <div id="f-mes"><input type="month" id="mes" aria-label="Mês"></div>
+      <div id="f-per" class="grid2" hidden><label>De<input type="date" id="de"></label><label>Até<input type="date" id="ate"></label></div>
+      <div class="quick"><button class="chip" data-q="0">Este mês</button><button class="chip" data-q="-1">Mês passado</button></div>
+    </div>
+    <h2 class="printonly" id="ptitle"></h2>
+    <div class="kpis">
+      <div class="kpi"><small>Total geral</small><b id="k-tot"></b></div>
+      <div class="kpi ok"><small>Recebido</small><b id="k-rec"></b></div>
+      <div class="kpi pend"><small>Pendente</small><b id="k-pend"></b></div>
+    </div>
+    <h3>Por categoria</h3>
+    <div class="scroll"><table id="t-cat"></table></div>
+    <h3>Dia a dia <span class="noprint" style="text-transform:none;letter-spacing:0">(toque num dia para editar)</span></h3>
+    <div class="scroll"><table id="t-dias"></table></div>
+    <div class="btns noprint">
+      <button id="imprimir" class="btn pri">Imprimir / salvar PDF</button>
+      <button id="csv" class="btn">Exportar CSV (Excel / Sheets)</button>
+    </div>
+  </section>
+
+  <!-- CONFIG -->
+  <section id="v-cfg" hidden>
+    <h2>Configurações</h2>
+    <h3>Itens e valores</h3>
+    <div id="cfg-itens"></div>
+    <button id="cfg-add" class="btn">+ Adicionar item</button>
+    <label class="chk" style="margin-top:10px"><input type="checkbox" id="cfg-aplicar"> Aplicar preços novos também aos dias já salvos</label>
+    <p class="nota">Sem marcar, os dias já salvos mantêm o preço da época. Itens nunca são apagados: desmarque "Mostrar" para esconder.</p>
+    <div class="btns"><button id="cfg-salvar" class="btn pri">Salvar configurações</button></div>
+    <h3>Backup</h3>
+    <div class="btns">
+      <button id="bk-exp" class="btn">Exportar backup (JSON)</button>
+      <button id="bk-imp" class="btn">Restaurar backup (JSON)</button>
+      <button id="csv-imp" class="btn">Importar planilha (CSV)</button>
+    </div>
+    <p class="nota">CSV: precisa de coluna DIA e colunas com os mesmos nomes dos itens (ex.: INSTALAÇÃO, GORJA, RECEBIDO). Dias do CSV substituem os mesmos dias já lançados.</p>
+    <input type="file" id="f-json" accept=".json,application/json" hidden>
+    <input type="file" id="f-csv" accept=".csv,text/csv,text/plain" hidden>
+  </section>
+</main>
+
+<footer class="savebar" id="savebar">
+  <div><small>Total do dia</small><b id="tdia">0,00 €</b></div>
+  <button id="salvar">Salvar dia</button>
+</footer>
+
+<nav class="tabs">
+  <button data-v="lancar"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3" y="4" width="18" height="17" rx="2"/><path d="M3 9h18M8 2v4M16 2v4M12 12v6M9 15h6"/></svg>Lançar</button>
+  <button data-v="rel"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 21h18M6 17v-6M11 17V6M16 17v-4M21 17V9"/></svg>Relatórios</button>
+  <button data-v="cfg"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></svg>Config</button>
+</nav>
+<div id="toast" role="status"></div>
+
+<script>
+'use strict';
+/* ========== DADOS ==========
+   Todo acesso aos dados passa por "store". Para usar um banco remoto no futuro,
+   basta reescrever estes métodos (mesmas entradas/saídas).
+   Dia salvo: { v: { idItem: {q, p, t?} | {t} }, rec }
+     q = quantidade, p = preço unitário no momento do lançamento, t = valor manual (€). */
+const KEY = 'ganhos.v1';
+const PADRAO = { versao: 1, dias: {}, itens: [
+  { id: 'inst',      nome: 'Instalação',      tipo: 'qtd',   preco: 40, ativo: true },
+  { id: 'avaria',    nome: 'Avaria/Particip', tipo: 'qtd',   preco: 10, ativo: true, livre: true },
+  { id: 'div11',     nome: 'Diversos 11€',    tipo: 'qtd',   preco: 11, ativo: true },
+  { id: 'div15',     nome: 'Diversos 15€',    tipo: 'qtd',   preco: 15, ativo: true },
+  { id: 'lacete',    nome: 'Lacete',          tipo: 'qtd',   preco: 0,  ativo: true, livre: true },
+  { id: 'incentivo', nome: 'Incentivo',       tipo: 'valor', ativo: true },
+  { id: 'gorja',     nome: 'Gorja',           tipo: 'valor', ativo: true },
+  { id: 'biscate',   nome: 'Biscate',         tipo: 'valor', ativo: true },
+]};
+const store = {
+  db: null,
+  load() { try { this.db = JSON.parse(localStorage.getItem(KEY)); } catch {} if (!this.db?.itens) this.db = structuredClone(PADRAO); },
+  persist() { localStorage.setItem(KEY, JSON.stringify(this.db)); },
+  itens() { return this.db.itens; },
+  salvarItens(it) { this.db.itens = it; this.persist(); },
+  dia(d) { return this.db.dias[d] || null; },
+  salvarDia(d, reg, adiar) { if (reg) this.db.dias[d] = reg; else delete this.db.dias[d]; if (!adiar) this.persist(); },
+  dias(de, ate) { return Object.keys(this.db.dias).filter(d => d >= de && d <= ate).sort().map(d => [d, this.db.dias[d]]); },
+  usados() { return new Set(Object.values(this.db.dias).flatMap(r => Object.keys(r.v || {}))); },
+  aplicarPrecos(precos) { for (const r of Object.values(this.db.dias)) for (const [id, e] of Object.entries(r.v || {})) if (e.q != null && precos[id] != null) e.p = precos[id]; },
+  exportar() { return JSON.stringify(this.db, null, 1); },
+  importar(o) { if (!o || !Array.isArray(o.itens) || typeof o.dias !== 'object') throw Error('Arquivo de backup inválido'); this.db = o; this.persist(); },
+};
+
+/* ========== UTIL ========== */
+const $ = s => document.querySelector(s);
+const eurF = new Intl.NumberFormat('pt-PT', { style: 'currency', currency: 'EUR' });
+const eur = n => eurF.format(n || 0);
+const r2 = n => Math.round((n || 0) * 100) / 100;
+const fmtN = n => r2(n).toFixed(2).replace('.', ',');
+const num = s => { s = String(s ?? '').replace(/[€\s]/g, ''); if (s.includes(',')) s = s.replace(/\./g, '').replace(',', '.'); const n = parseFloat(s); return isFinite(n) ? n : 0; };
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const iso = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+const toDate = s => { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d); };
+const addDays = (s, n) => { const d = toDate(s); d.setDate(d.getDate() + n); return iso(d); };
+const hoje = () => iso(new Date());
+const brData = s => toDate(s).toLocaleDateString('pt-PT');
+const fmtDia = new Intl.DateTimeFormat('pt-PT', { day: 'numeric', month: 'long', year: 'numeric' });
+const fmtSem = new Intl.DateTimeFormat('pt-PT', { weekday: 'long' });
+let toastT;
+const toast = m => { const t = $('#toast'); t.textContent = m; t.classList.add('show'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('show'), 1800); };
+const baixar = (txt, nome, tipo) => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([txt], { type: tipo })); a.download = nome; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000); };
+const lerArquivo = (input, fn) => { input.onchange = async () => { const f = input.files[0]; input.value = ''; if (f) try { fn(await f.text()); } catch (e) { alert('Erro: ' + e.message); } }; input.click(); };
+
+/* ========== CÁLCULO ========== */
+function linha(it, e) {
+  if (!e) return 0;
+  if (it.tipo === 'valor') return num(e.t);
+  return e.t != null ? num(e.t) : (e.q || 0) * (e.p ?? it.preco ?? 0);
+}
+const totalDia = reg => reg ? r2(store.itens().reduce((s, it) => s + linha(it, reg.v?.[it.id]), 0)) : 0;
+
+/* ========== LANÇAR ========== */
+let cur, dirty = false;
+function abrirDia(d) { const reg = store.dia(d); cur = { data: d, v: structuredClone(reg?.v || {}), rec: reg?.rec || 0 }; dirty = false; renderLancar(); }
+function trocarDia(d) { if (dirty && !confirm('Há alterações não salvas neste dia. Descartar?')) return false; abrirDia(d); return true; }
+function mudou() { dirty = true; atualizarTotal(); }
+
+function renderLancar() {
+  const ehHoje = cur.data === hoje();
+  $('#dlabel').textContent = fmtDia.format(toDate(cur.data));
+  const sem = fmtSem.format(toDate(cur.data));
+  $('#dsub').textContent = sem[0].toUpperCase() + sem.slice(1) + (ehHoje ? ' · Hoje' : '');
+  $('#dsub').className = ehHoje ? 'hoje' : '';
+  $('#irhoje').hidden = ehHoje;
+  $('#dinput').value = cur.data;
+  const box = $('#itens'); box.innerHTML = '';
+  for (const it of store.itens()) if (it.ativo || cur.v[it.id]) box.append(it.tipo === 'valor' ? rowValor(it) : rowQtd(it));
+  $('#rec').value = cur.rec ? fmtN(cur.rec) : '';
+  atualizarTotal();
+}
+
+function rowQtd(it) {
+  const el = document.createElement('div'); el.className = 'item';
+  const e = () => cur.v[it.id];
+  el.innerHTML = `<div class="nm"><b>${esc(it.nome)}</b><small class="pu"></small><div class="subw">${it.livre
+      ? `<input class="tot" inputmode="decimal" placeholder="0,00" aria-label="Valor de ${esc(it.nome)} em euros"><button class="reset" hidden aria-label="Voltar ao valor calculado">↺</button>`
+      : '<span class="sub"></span>'}</div></div>
+    <div class="ctl"><button class="m" aria-label="Menos ${esc(it.nome)}">−</button><input class="q" inputmode="numeric" aria-label="Quantidade de ${esc(it.nome)}"><button class="p" aria-label="Mais ${esc(it.nome)}">+</button></div>`;
+  const q = el.querySelector('.q'), tot = el.querySelector('.tot');
+  function pintar() {
+    const x = e(), v = linha(it, x);
+    if (document.activeElement !== q) q.value = x?.q || 0;
+    el.classList.toggle('on', !!x);
+    el.querySelector('.pu').textContent = `${eur(x?.p ?? it.preco ?? 0)} / un`;
+    if (tot) {
+      if (document.activeElement !== tot) tot.value = v ? fmtN(v) : '';
+      tot.classList.toggle('man', x?.t != null);
+      el.querySelector('.reset').hidden = x?.t == null;
+    } else el.querySelector('.sub').textContent = eur(v);
+  }
+  const setQ = n => {
+    n = Math.max(0, Math.round(n));
+    if (!n) delete cur.v[it.id];
+    else { const x = cur.v[it.id] ||= { p: it.preco ?? 0 }; x.q = n; delete x.t; } // mudar a quantidade volta ao valor calculado
+    mudou(); pintar();
+  };
+  el.querySelector('.m').onclick = () => setQ((e()?.q || 0) - 1);
+  el.querySelector('.p').onclick = () => setQ((e()?.q || 0) + 1);
+  q.oninput = () => setQ(num(q.value));
+  q.onfocus = () => q.select();
+  q.onblur = pintar;
+  if (tot) {
+    tot.onfocus = () => tot.select();
+    tot.onblur = pintar;
+    tot.oninput = () => {
+      const x = cur.v[it.id] ||= { q: 0, p: it.preco ?? 0 };
+      if (tot.value.trim() === '') delete x.t; else x.t = num(tot.value);
+      if (!x.q && x.t == null) delete cur.v[it.id];
+      mudou(); pintar();
+    };
+    el.querySelector('.reset').onclick = () => { const x = e(); if (x) { delete x.t; if (!x.q) delete cur.v[it.id]; } mudou(); pintar(); };
+  }
+  pintar(); return el;
+}
+
+function rowValor(it) {
+  const el = document.createElement('div'); el.className = 'item';
+  el.innerHTML = `<div class="nm"><b>${esc(it.nome)}</b><small>valor em €</small></div><input class="val" inputmode="decimal" placeholder="0,00" aria-label="${esc(it.nome)} em euros">`;
+  const i = el.querySelector('.val');
+  const pintar = () => { const t = cur.v[it.id]?.t; el.classList.toggle('on', !!t); if (document.activeElement !== i) i.value = t ? fmtN(t) : ''; };
+  i.oninput = () => { const n = num(i.value); if (n) cur.v[it.id] = { t: n }; else delete cur.v[it.id]; el.classList.toggle('on', !!n); mudou(); };
+  i.onfocus = () => i.select(); i.onblur = pintar;
+  pintar(); return el;
+}
+
+function atualizarTotal() {
+  const t = totalDia(cur), falta = r2(t - cur.rec);
+  $('#tdia').textContent = eur(t);
+  $('#salvar').classList.toggle('dirty', dirty);
+  $('#salvar').textContent = dirty ? 'Salvar dia •' : 'Salvar dia';
+  $('#recinfo').textContent = !t && !cur.rec ? 'quanto já entrou' : falta > 0 ? `falta ${eur(falta)}` : falta < 0 ? `${eur(-falta)} a mais` : 'tudo recebido ✓';
+}
+
+function salvar() {
+  const v = {};
+  for (const [id, e] of Object.entries(cur.v)) if ((e.q || 0) > 0 || (e.t != null && num(e.t) !== 0)) v[id] = e;
+  const rec = r2(cur.rec);
+  store.salvarDia(cur.data, Object.keys(v).length || rec ? { v, rec } : null);
+  cur.v = structuredClone(v); dirty = false; atualizarTotal(); toast('Dia salvo ✓');
+}
+
+/* ========== RELATÓRIOS ========== */
+let modo = 'mes';
+function periodo() {
+  if (modo === 'mes') { const m = $('#mes').value || hoje().slice(0, 7); const [y, mm] = m.split('-').map(Number); return [m + '-01', iso(new Date(y, mm, 0))]; }
+  let de = $('#de').value || hoje(), ate = $('#ate').value || hoje();
+  return de > ate ? [ate, de] : [de, ate];
+}
+function resumo(de, ate) {
+  const dias = store.dias(de, ate);
+  const cat = store.itens().map(it => ({ it, q: 0, v: 0 }));
+  let tot = 0, rec = 0;
+  for (const [, reg] of dias) {
+    for (const c of cat) { const e = reg.v?.[c.it.id]; if (c.it.tipo === 'qtd') c.q += e?.q || 0; c.v += linha(c.it, e); }
+    tot += totalDia(reg); rec += reg.rec || 0;
+  }
+  return { dias, cat: cat.filter(c => c.it.ativo || c.v || c.q), tot: r2(tot), rec: r2(rec) };
+}
+function renderRel() {
+  const [de, ate] = periodo(), R = resumo(de, ate);
+  $('#ptitle').textContent = `Relatório de serviços — ${brData(de)} a ${brData(ate)}`;
+  $('#k-tot').textContent = eur(R.tot); $('#k-rec').textContent = eur(R.rec); $('#k-pend').textContent = eur(R.tot - R.rec);
+  const servQ = R.cat.reduce((s, c) => s + c.q, 0);
+  $('#t-cat').innerHTML = `<thead><tr><th>Item</th><th>Qtd</th><th>Valor</th></tr></thead><tbody>${
+    R.cat.map(c => `<tr><td>${esc(c.it.nome)}</td><td>${c.it.tipo === 'qtd' ? c.q : '—'}</td><td>${eur(c.v)}</td></tr>`).join('')
+  }</tbody><tfoot><tr><td>Total serv. / Geral</td><td>${servQ}</td><td>${eur(R.tot)}</td></tr></tfoot>`;
+  if (!R.dias.length) { $('#t-dias').innerHTML = '<tbody><tr><td class="vazio">Nenhum dia lançado neste período.</td></tr></tbody>'; return; }
+  const cols = R.cat.map(c => c.it), soma = cols.map(() => 0);
+  const dow = new Intl.DateTimeFormat('pt-PT', { weekday: 'short' });
+  $('#t-dias').innerHTML = `<thead><tr><th>Dia</th>${cols.map(it => `<th>${esc(it.nome)}${it.tipo === 'valor' ? ' €' : ''}</th>`).join('')}<th>Total</th><th>Receb.</th></tr></thead><tbody>${
+    R.dias.map(([d, reg]) => `<tr data-d="${d}"><td>${d.slice(8)}/${d.slice(5, 7)} ${dow.format(toDate(d)).replace('.', '')}</td>${cols.map((it, i) => {
+      const e = reg.v?.[it.id], x = it.tipo === 'qtd' ? (e?.q || 0) : linha(it, e); soma[i] += x;
+      return `<td>${x ? (it.tipo === 'qtd' ? x : fmtN(x)) : '·'}</td>`;
+    }).join('')}<td><b>${fmtN(totalDia(reg))}</b></td><td>${reg.rec ? fmtN(reg.rec) : '·'}</td></tr>`).join('')
+  }</tbody><tfoot><tr><td>Total</td>${cols.map((it, i) => `<td>${it.tipo === 'qtd' ? soma[i] : fmtN(soma[i])}</td>`).join('')}<td>${fmtN(R.tot)}</td><td>${fmtN(R.rec)}</td></tr></tfoot>`;
+}
+function exportarCSV() {
+  const [de, ate] = periodo(), { dias, cat } = resumo(de, ate), itens = cat.map(c => c.it);
+  const head = ['DIA'];
+  for (const it of itens) { head.push(it.nome.toUpperCase()); if (it.tipo === 'qtd') head.push(it.nome.toUpperCase() + ' (€)'); }
+  head.push('TOTAL', 'RECEBIDO', 'PENDENTE');
+  const rows = [head], soma = head.map(() => 0);
+  for (const [d, reg] of dias) {
+    const r = [brData(d)];
+    for (const it of itens) { const e = reg.v?.[it.id]; if (it.tipo === 'qtd') r.push(e?.q || 0); r.push(r2(linha(it, e))); }
+    const t = totalDia(reg); r.push(t, reg.rec || 0, r2(t - (reg.rec || 0)));
+    r.forEach((x, i) => { if (i) soma[i] += x; }); rows.push(r);
+  }
+  rows.push(['TOTAL', ...soma.slice(1)]);
+  const cel = x => typeof x === 'number' ? String(r2(x)).replace('.', ',') : /[;"\n]/.test(x) ? `"${x.replace(/"/g, '""')}"` : x;
+  baixar('﻿' + rows.map(r => r.map(cel).join(';')).join('\r\n'), `servicos_${de}_a_${ate}.csv`, 'text/csv;charset=utf-8');
+}
+
+/* ========== IMPORTAR CSV ========== */
+function parseCSV(t, sep) {
+  const rows = []; let row = [], c = '', q = false;
+  for (let i = 0; i < t.length; i++) {
+    const ch = t[i];
+    if (q) { if (ch === '"') { if (t[i + 1] === '"') { c += '"'; i++; } else q = false; } else c += ch; }
+    else if (ch === '"') q = true;
+    else if (ch === sep) { row.push(c); c = ''; }
+    else if (ch === '\n') { row.push(c.replace(/\r$/, '')); rows.push(row); row = []; c = ''; }
+    else c += ch;
+  }
+  if (c || row.length) { row.push(c.replace(/\r$/, '')); rows.push(row); }
+  return rows;
+}
+function parseData(s) {
+  s = String(s || '').trim(); let y, m, d, x;
+  if ((x = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/))) [y, m, d] = [+x[1], +x[2], +x[3]];
+  else if ((x = s.match(/^(\d{1,2})[\/.\-](\d{1,2})[\/.\-](\d{2,4})$/))) [d, m, y] = [+x[1], +x[2], +x[3] < 100 ? 2000 + +x[3] : +x[3]];
+  else return null;
+  const dt = new Date(y, m - 1, d);
+  return dt.getDate() === d && dt.getMonth() === m - 1 ? iso(dt) : null;
+}
+function importarCSV(txt) {
+  txt = txt.replace(/^﻿/, '');
+  const first = txt.split('\n', 1)[0], sep = first.includes(';') ? ';' : first.includes('\t') ? '\t' : ',';
+  const linhas = parseCSV(txt, sep).filter(r => r.some(c => c.trim()));
+  const norm = s => String(s).normalize('NFD').replace(/[̀-ͯ]/g, '').toUpperCase().replace(/\s+/g, ' ').trim();
+  const head = (linhas[0] || []).map(norm), col = n => head.indexOf(norm(n));
+  const iDia = col('DIA'), iRec = col('RECEBIDO');
+  if (iDia < 0) throw Error('Coluna DIA não encontrada no CSV');
+  let n = 0;
+  for (const row of linhas.slice(1)) {
+    const d = parseData(row[iDia]); if (!d) continue; // pula linha de TOTAL etc.
+    const v = {};
+    for (const it of store.itens()) {
+      const iq = col(it.nome), iv = col(it.nome + ' (€)');
+      if (it.tipo === 'qtd') {
+        const q = iq >= 0 ? Math.round(num(row[iq])) : 0, val = iv >= 0 && row[iv]?.trim() ? num(row[iv]) : null;
+        if (!q && !val) continue;
+        const e = { q, p: it.preco ?? 0 };
+        if (val != null && r2(val) !== r2(q * e.p)) e.t = val;
+        v[it.id] = e;
+      } else { const t = iq >= 0 ? num(row[iq]) : 0; if (t) v[it.id] = { t }; }
+    }
+    const rec = iRec >= 0 ? num(row[iRec]) : 0;
+    if (Object.keys(v).length || rec) { store.salvarDia(d, { v, rec }, true); n++; }
+  }
+  store.persist(); return n;
+}
+
+/* ========== CONFIG ========== */
+let cfgItens;
+function renderCfg(lista) {
+  cfgItens = lista || structuredClone(store.itens());
+  const usados = store.usados(), box = $('#cfg-itens'); box.innerHTML = '';
+  cfgItens.forEach(it => {
+    const el = document.createElement('div'); el.className = 'cfg';
+    el.innerHTML = `<input class="c-nome" value="${esc(it.nome)}" aria-label="Nome do item">
+      <div class="grid2"><label>Tipo<select class="c-tipo" ${usados.has(it.id) ? 'disabled' : ''}><option value="qtd">Quantidade</option><option value="valor">Valor em €</option></select></label>
+      <label class="c-pw">Preço / un (€)<input class="c-preco" inputmode="decimal" value="${fmtN(it.preco || 0)}"></label></div>
+      <label class="chk c-lw"><input type="checkbox" class="c-livre" ${it.livre ? 'checked' : ''}> Permitir editar o valor no dia</label>
+      <label class="chk"><input type="checkbox" class="c-ativo" ${it.ativo ? 'checked' : ''}> Mostrar no lançamento</label>`;
+    const tipo = el.querySelector('.c-tipo');
+    const vis = () => { el.querySelector('.c-pw').style.visibility = el.querySelector('.c-lw').style.display = ''; if (it.tipo === 'valor') { el.querySelector('.c-pw').style.visibility = 'hidden'; el.querySelector('.c-lw').style.display = 'none'; } };
+    tipo.value = it.tipo;
+    tipo.onchange = () => { it.tipo = tipo.value; vis(); };
+    el.querySelector('.c-nome').oninput = ev => it.nome = ev.target.value;
+    el.querySelector('.c-preco').oninput = ev => it.preco = r2(num(ev.target.value));
+    el.querySelector('.c-livre').onchange = ev => it.livre = ev.target.checked;
+    el.querySelector('.c-ativo').onchange = ev => it.ativo = ev.target.checked;
+    vis(); box.append(el);
+  });
+}
+
+/* ========== NAVEGAÇÃO / EVENTOS ========== */
+function ver(n) {
+  for (const s of ['lancar', 'rel', 'cfg']) $('#v-' + s).hidden = s !== n;
+  document.querySelectorAll('.tabs button').forEach(b => b.dataset.v === n ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current'));
+  $('#savebar').hidden = n !== 'lancar';
+  if (n === 'lancar') renderLancar(); if (n === 'rel') renderRel(); if (n === 'cfg') renderCfg();
+  scrollTo(0, 0);
+}
+document.querySelectorAll('.tabs button').forEach(b => b.onclick = () => ver(b.dataset.v));
+$('#prev').onclick = () => trocarDia(addDays(cur.data, -1));
+$('#next').onclick = () => trocarDia(addDays(cur.data, 1));
+$('#irhoje').onclick = () => trocarDia(hoje());
+$('#dinput').onclick = e => { try { e.target.showPicker(); } catch {} };
+$('#dinput').onchange = e => { if (!e.target.value || !trocarDia(e.target.value)) e.target.value = cur.data; };
+$('#rec').oninput = e => { cur.rec = num(e.target.value); mudou(); };
+$('#rec').onfocus = e => e.target.select();
+$('#rec').onblur = e => e.target.value = cur.rec ? fmtN(cur.rec) : '';
+$('#recall').onclick = () => { cur.rec = totalDia(cur); $('#rec').value = fmtN(cur.rec); mudou(); };
+$('#salvar').onclick = salvar;
+
+document.querySelectorAll('.seg button').forEach(b => b.onclick = () => {
+  modo = b.dataset.m;
+  document.querySelectorAll('.seg button').forEach(x => x.setAttribute('aria-pressed', x === b));
+  $('#f-mes').hidden = modo !== 'mes'; $('#f-per').hidden = modo !== 'per'; renderRel();
+});
+document.querySelectorAll('.quick button').forEach(b => b.onclick = () => {
+  const d = new Date(); d.setDate(1); d.setMonth(d.getMonth() + +b.dataset.q);
+  $('#mes').value = iso(d).slice(0, 7); document.querySelector('.seg [data-m=mes]').click();
+});
+['#mes', '#de', '#ate'].forEach(s => $(s).onchange = renderRel);
+$('#t-dias').onclick = e => { const tr = e.target.closest('tr[data-d]'); if (tr && trocarDia(tr.dataset.d)) ver('lancar'); };
+$('#imprimir').onclick = () => print();
+$('#csv').onclick = exportarCSV;
+
+$('#cfg-add').onclick = () => { cfgItens.push({ id: 'i' + Date.now().toString(36), nome: 'Novo item', tipo: 'qtd', preco: 0, ativo: true }); renderCfg(cfgItens); };
+$('#cfg-salvar').onclick = () => {
+  if (cfgItens.some(it => !it.nome.trim())) return toast('Dê um nome a todos os itens');
+  if ($('#cfg-aplicar').checked) {
+    const precos = Object.fromEntries(cfgItens.filter(it => it.tipo === 'qtd').map(it => [it.id, it.preco || 0]));
+    store.aplicarPrecos(precos);
+    for (const [id, e] of Object.entries(cur.v)) if (e.q != null && precos[id] != null) e.p = precos[id];
+    $('#cfg-aplicar').checked = false;
+  }
+  store.salvarItens(cfgItens); renderCfg(); toast('Configurações salvas ✓');
+};
+$('#bk-exp').onclick = () => baixar(store.exportar(), `ganhos-backup-${hoje()}.json`, 'application/json');
+$('#bk-imp').onclick = () => lerArquivo($('#f-json'), txt => {
+  const o = JSON.parse(txt);
+  if (!confirm('Substituir TODOS os dados atuais pelos do backup?')) return;
+  store.importar(o); abrirDia(cur.data); renderCfg(); toast('Backup restaurado ✓');
+});
+$('#csv-imp').onclick = () => lerArquivo($('#f-csv'), txt => {
+  if (!confirm('Importar o CSV? Dias do arquivo substituem os mesmos dias já lançados.')) return;
+  const n = importarCSV(txt); if (!dirty) abrirDia(cur.data); toast(`${n} dias importados ✓`);
+});
+addEventListener('beforeunload', e => { if (dirty) { e.preventDefault(); e.returnValue = ''; } });
+
+/* ========== AUTOTESTE (abrir com #teste) ========== */
+function autoteste() {
+  const iq = { id: 'x', tipo: 'qtd', preco: 40 }, iv = { id: 'y', tipo: 'valor' };
+  const casos = [
+    linha(iq, { q: 3, p: 40 }) === 120, linha(iq, { q: 3, p: 10, t: 22 }) === 22, linha(iq, { q: 2 }) === 80,
+    linha(iv, { t: '5,5' }) === 5.5, num('1.234,56') === 1234.56, num('12.5') === 12.5,
+    parseData('03/02/2026') === '2026-02-03', parseData('2026-12-11') === '2026-12-11', parseData('32/01/2026') === null, parseData('TOTAL') === null,
+    parseCSV('a;"b;c"\r\n1;2', ';')[0][1] === 'b;c' && parseCSV('a;"b;c"\r\n1;2', ';')[1][1] === '2',
+  ];
+  const falhas = casos.map((ok, i) => ok ? null : i).filter(i => i !== null);
+  return falhas.length ? 'FALHOU casos ' + falhas.join(',') : 'OK (' + casos.length + ' casos)';
+}
+if (location.hash === '#teste') setTimeout(() => alert('Autoteste: ' + autoteste()));
+
+/* ========== INÍCIO ========== */
+store.load();
+navigator.storage?.persist?.();
+$('#mes').value = hoje().slice(0, 7); $('#de').value = hoje().slice(0, 8) + '01'; $('#ate').value = hoje();
+abrirDia(hoje()); ver('lancar');
+if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js');
+</script>
+</body>
+</html>
