@@ -36,6 +36,14 @@ label>input,label>select{margin-top:4px}
 .datepick input{position:absolute;inset:0;opacity:0;min-height:0;margin:0;cursor:pointer}
 .item{display:grid;grid-template-columns:1fr auto;gap:6px 10px;align-items:center;background:var(--card);border-radius:var(--r);padding:12px;margin-bottom:8px;border:1px solid transparent}
 .item.on{border-color:rgba(46,229,157,.5)}
+.item.oc{display:block}
+.ocadd{display:grid;grid-template-columns:1fr auto;gap:8px;margin-top:8px}
+.ocadd .chip{min-height:48px;border-radius:10px;background:var(--ac);color:#04140c;border:0;font-weight:800}
+.oclist{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.occ{display:inline-flex;align-items:center;gap:2px;background:var(--card2);border:1px solid var(--line);border-radius:999px;padding:0 2px 0 12px;font-weight:700;font-variant-numeric:tabular-nums}
+.occ button{width:36px;height:36px;font-size:18px;color:var(--mut)}
+.ocres{display:grid;gap:6px;margin-top:8px}
+.ocres button{text-align:left;background:var(--card);border-radius:10px;padding:12px;min-height:48px}
 .nm b{display:block;font-size:17px}
 .nm small{color:var(--mut);font-size:13px}
 .subw{display:flex;align-items:center;gap:6px;margin-top:2px}
@@ -77,6 +85,7 @@ th{color:var(--mut);font-size:12px;font-weight:600}
 th:first-child,td:first-child{text-align:left}
 tfoot td{font-weight:800;border-bottom:0}
 #t-dias tbody tr{cursor:pointer}
+#t-cat td:first-child{white-space:normal}
 .vazio{color:var(--mut);padding:14px 4px}
 .printonly{display:none}
 
@@ -109,6 +118,11 @@ tfoot td{font-weight:800;border-bottom:0}
       <button id="next" class="ico" aria-label="Próximo dia">›</button>
     </div>
     <div id="itens"></div>
+    <div class="item oc">
+      <div class="nm"><b>Ocorrências</b><small id="ocinfo"></small></div>
+      <div class="ocadd"><input id="ocin" inputmode="numeric" enterkeyhint="done" placeholder="Nº da ocorrência" aria-label="Número da ocorrência"><button id="ocbtn" class="chip">Adicionar</button></div>
+      <div id="oclist" class="oclist"></div>
+    </div>
     <button id="irhoje" class="chip" hidden>Voltar para hoje</button>
   </section>
 
@@ -120,6 +134,9 @@ tfoot td{font-weight:800;border-bottom:0}
       <div id="f-mes"><input type="month" id="mes" aria-label="Mês"></div>
       <div id="f-per" class="grid2" hidden><label>De<input type="date" id="de"></label><label>Até<input type="date" id="ate"></label></div>
       <div class="quick"><button class="chip" data-q="0">Este mês</button><button class="chip" data-q="-1">Mês passado</button></div>
+      <h3>Buscar ocorrência</h3>
+      <input id="ocbusca" inputmode="numeric" placeholder="Nº da ocorrência (todas as datas)" aria-label="Buscar ocorrência">
+      <div id="ocres" class="ocres"></div>
     </div>
     <h2 class="printonly" id="ptitle"></h2>
     <div class="kpis">
@@ -175,7 +192,7 @@ tfoot td{font-weight:800;border-bottom:0}
 /* ========== DADOS ==========
    Todo acesso aos dados passa por "store". Para usar um banco remoto no futuro,
    basta reescrever estes métodos (mesmas entradas/saídas).
-   Dia salvo: { v: { idItem: {q, p, t?} | {t} } }
+   Dia salvo: { v: { idItem: {q, p, t?} | {t} }, oc?: ['nº ocorrência', ...] }
      q = quantidade, p = preço unitário no momento do lançamento, t = valor manual (€). */
 const KEY = 'ganhos.v1';
 const PADRAO = { versao: 3, dias: {}, itens: [
@@ -218,6 +235,7 @@ const store = {
   dia(d) { return this.db.dias[d] || null; },
   salvarDia(d, reg, adiar) { if (reg) this.db.dias[d] = reg; else delete this.db.dias[d]; if (!adiar) this.persist(); },
   dias(de, ate) { return Object.keys(this.db.dias).filter(d => d >= de && d <= ate).sort().map(d => [d, this.db.dias[d]]); },
+  comOc(txt) { return Object.keys(this.db.dias).sort().flatMap(d => (this.db.dias[d].oc || []).filter(o => o.includes(txt)).map(o => [o, d])); },
   usados() { return new Set(Object.values(this.db.dias).flatMap(r => Object.keys(r.v || {}))); },
   aplicarPrecos(precos) { for (const r of Object.values(this.db.dias)) for (const [id, e] of Object.entries(r.v || {})) if (e.q != null && precos[id] != null) e.p = precos[id]; },
   exportar() { return JSON.stringify(this.db, null, 1); },
@@ -254,7 +272,7 @@ const totalDia = reg => reg ? r2(store.itens().reduce((s, it) => s + linha(it, r
 
 /* ========== LANÇAR ========== */
 let cur, dirty = false;
-function abrirDia(d) { const reg = store.dia(d); cur = { data: d, v: structuredClone(reg?.v || {}) }; dirty = false; renderLancar(); }
+function abrirDia(d) { const reg = store.dia(d); cur = { data: d, v: structuredClone(reg?.v || {}), oc: [...(reg?.oc || [])] }; dirty = false; renderLancar(); }
 function trocarDia(d) { if (dirty && !confirm('Há alterações não salvas neste dia. Descartar?')) return false; abrirDia(d); return true; }
 function mudou() { dirty = true; atualizarTotal(); }
 
@@ -268,6 +286,7 @@ function renderLancar() {
   $('#dinput').value = cur.data;
   const box = $('#itens'); box.innerHTML = '';
   for (const it of store.itens()) if (it.ativo || cur.v[it.id]) box.append(it.tipo === 'valor' ? rowValor(it) : rowQtd(it));
+  $('#ocin').value = ''; renderOc();
   atualizarTotal();
 }
 
@@ -331,10 +350,24 @@ function atualizarTotal() {
   $('#salvar').textContent = dirty ? 'Salvar dia •' : 'Salvar dia';
 }
 
+function renderOc() {
+  $('#ocinfo').textContent = cur.oc.length ? `${cur.oc.length} neste dia` : 'nenhuma neste dia';
+  $('#oclist').innerHTML = cur.oc.map((o, i) => `<span class="occ">${esc(o)}<button data-i="${i}" aria-label="Remover ocorrência ${esc(o)}">×</button></span>`).join('');
+}
+function addOc() {
+  const o = $('#ocin').value.trim(); $('#ocin').value = '';
+  if (!o) return;
+  if (cur.oc.includes(o)) return toast('Já está neste dia');
+  const outro = store.comOc(o).find(([x, d]) => x === o && d !== cur.data);
+  if (outro) toast(`Atenção: ${o} já lançada em ${brData(outro[1])}`);
+  cur.oc.push(o); renderOc(); mudou();
+}
 function salvar() {
+  addOc(); // número digitado e não adicionado também entra
   const v = {};
   for (const [id, e] of Object.entries(cur.v)) if ((e.q || 0) > 0 || (e.t != null && num(e.t) !== 0)) v[id] = e;
-  store.salvarDia(cur.data, Object.keys(v).length ? { v } : null);
+  const reg = { v }; if (cur.oc.length) reg.oc = [...cur.oc];
+  store.salvarDia(cur.data, Object.keys(v).length || cur.oc.length ? reg : null);
   cur.v = structuredClone(v); dirty = false; atualizarTotal(); toast('Dia salvo ✓');
 }
 
@@ -366,26 +399,26 @@ function renderRel() {
   if (!R.dias.length) { $('#t-dias').innerHTML = '<tbody><tr><td class="vazio">Nenhum dia lançado neste período.</td></tr></tbody>'; return; }
   const cols = R.cat.map(c => c.it), soma = cols.map(() => 0);
   const dow = new Intl.DateTimeFormat('pt-PT', { weekday: 'short' });
-  $('#t-dias').innerHTML = `<thead><tr><th>Dia</th>${cols.map(it => `<th>${esc(it.nome)}${it.tipo === 'valor' ? ' €' : ''}</th>`).join('')}<th>Total</th></tr></thead><tbody>${
+  $('#t-dias').innerHTML = `<thead><tr><th>Dia</th>${cols.map(it => `<th>${esc(it.nome)}${it.tipo === 'valor' ? ' €' : ''}</th>`).join('')}<th>Total</th><th>Ocorrências</th></tr></thead><tbody>${
     R.dias.map(([d, reg]) => `<tr data-d="${d}"><td>${d.slice(8)}/${d.slice(5, 7)} ${dow.format(toDate(d)).replace('.', '')}</td>${cols.map((it, i) => {
       const e = reg.v?.[it.id], x = it.tipo === 'qtd' ? (e?.q || 0) : linha(it, e); soma[i] += x;
       return `<td>${x ? (it.tipo === 'qtd' ? x : fmtN(x)) : '·'}</td>`;
-    }).join('')}<td><b>${fmtN(totalDia(reg))}</b></td></tr>`).join('')
-  }</tbody><tfoot><tr><td>Total</td>${cols.map((it, i) => `<td>${it.tipo === 'qtd' ? soma[i] : fmtN(soma[i])}</td>`).join('')}<td>${fmtN(R.tot)}</td></tr></tfoot>`;
+    }).join('')}<td><b>${fmtN(totalDia(reg))}</b></td><td>${esc((reg.oc || []).join(', ')) || '·'}</td></tr>`).join('')
+  }</tbody><tfoot><tr><td>Total</td>${cols.map((it, i) => `<td>${it.tipo === 'qtd' ? soma[i] : fmtN(soma[i])}</td>`).join('')}<td>${fmtN(R.tot)}</td><td>${R.dias.reduce((n, [, r]) => n + (r.oc?.length || 0), 0)}</td></tr></tfoot>`;
 }
 function exportarCSV() {
   const [de, ate] = periodo(), { dias, cat } = resumo(de, ate), itens = cat.map(c => c.it);
   const head = ['DIA'];
   for (const it of itens) { head.push(it.nome.toUpperCase()); if (it.tipo === 'qtd') head.push(it.nome.toUpperCase() + ' (€)'); }
-  head.push('TOTAL');
+  head.push('TOTAL', 'OCORRÊNCIAS');
   const rows = [head], soma = head.map(() => 0);
   for (const [d, reg] of dias) {
     const r = [brData(d)];
     for (const it of itens) { const e = reg.v?.[it.id]; if (it.tipo === 'qtd') r.push(e?.q || 0); r.push(r2(linha(it, e))); }
-    r.push(totalDia(reg));
-    r.forEach((x, i) => { if (i) soma[i] += x; }); rows.push(r);
+    r.push(totalDia(reg), (reg.oc || []).join(' '));
+    r.forEach((x, i) => { if (i && typeof x === 'number') soma[i] += x; }); rows.push(r);
   }
-  rows.push(['TOTAL', ...soma.slice(1)]);
+  rows.push(['TOTAL', ...soma.slice(1, -1), String(dias.reduce((n, [, r]) => n + (r.oc?.length || 0), 0))]);
   const cel = x => typeof x === 'number' ? String(r2(x)).replace('.', ',') : /[;"\n]/.test(x) ? `"${x.replace(/"/g, '""')}"` : x;
   baixar('﻿' + rows.map(r => r.map(cel).join(';')).join('\r\n'), `servicos_${de}_a_${ate}.csv`, 'text/csv;charset=utf-8');
 }
@@ -418,7 +451,7 @@ function importarCSV(txt) {
   const linhas = parseCSV(txt, sep).filter(r => r.some(c => c.trim()));
   const norm = s => String(s).normalize('NFD').replace(/[̀-ͯ]/g, '').toUpperCase().replace(/\s+/g, ' ').trim();
   const head = (linhas[0] || []).map(norm), col = n => head.indexOf(norm(n));
-  const iDia = col('DIA');
+  const iDia = col('DIA'), iOc = col('OCORRENCIAS');
   if (iDia < 0) throw Error('Coluna DIA não encontrada no CSV');
   let n = 0;
   for (const row of linhas.slice(1)) {
@@ -434,7 +467,8 @@ function importarCSV(txt) {
         v[it.id] = e;
       } else { const t = iq >= 0 ? num(row[iq]) : 0; if (t) v[it.id] = { t }; }
     }
-    if (Object.keys(v).length) { store.salvarDia(d, { v }, true); n++; }
+    const oc = iOc >= 0 ? [...new Set(String(row[iOc] || '').split(/[\s,;]+/).filter(Boolean))] : [];
+    if (Object.keys(v).length || oc.length) { const reg = { v }; if (oc.length) reg.oc = oc; store.salvarDia(d, reg, true); n++; }
   }
   store.persist(); return n;
 }
@@ -478,6 +512,14 @@ $('#irhoje').onclick = () => trocarDia(hoje());
 $('#dinput').onclick = e => { try { e.target.showPicker(); } catch {} };
 $('#dinput').onchange = e => { if (!e.target.value || !trocarDia(e.target.value)) e.target.value = cur.data; };
 $('#salvar').onclick = salvar;
+$('#ocbtn').onclick = () => { addOc(); $('#ocin').focus(); };
+$('#ocin').onkeydown = e => { if (e.key === 'Enter') addOc(); };
+$('#oclist').onclick = e => { const b = e.target.closest('button[data-i]'); if (b) { cur.oc.splice(+b.dataset.i, 1); renderOc(); mudou(); } };
+$('#ocbusca').oninput = e => {
+  const t = e.target.value.trim(), r = t ? store.comOc(t) : [];
+  $('#ocres').innerHTML = !t ? '' : r.length ? r.map(([o, d]) => `<button data-d="${d}"><b>${esc(o)}</b> · ${brData(d)}</button>`).join('') : '<p class="vazio">Nenhuma ocorrência encontrada.</p>';
+};
+$('#ocres').onclick = e => { const b = e.target.closest('button[data-d]'); if (b && trocarDia(b.dataset.d)) ver('lancar'); };
 
 document.querySelectorAll('.seg button').forEach(b => b.onclick = () => {
   modo = b.dataset.m;
