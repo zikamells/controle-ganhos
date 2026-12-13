@@ -49,8 +49,6 @@ label>input,label>select{margin-top:4px}
 .tot{width:104px;min-height:36px;padding:4px 8px;font-weight:800;color:var(--ac);text-align:right;font-variant-numeric:tabular-nums}
 .tot.man{color:var(--ac2);border-color:var(--ac2)}
 .reset{width:36px;height:36px;border-radius:10px;background:var(--card2);color:var(--ac2);font-size:18px}
-.recw{display:flex;flex-direction:column;align-items:flex-end;gap:6px}
-.item.rec{border-color:var(--line)}
 .savebar{position:fixed;left:0;right:0;bottom:calc(64px + env(safe-area-inset-bottom));background:rgba(11,14,18,.96);backdrop-filter:blur(8px);border-top:1px solid var(--line);padding:10px max(12px,calc((100% - 616px)/2));display:flex;gap:12px;align-items:center;justify-content:space-between;z-index:5}
 .savebar small{display:block;color:var(--mut);font-size:13px}
 .savebar b{font-size:28px;font-variant-numeric:tabular-nums}
@@ -72,8 +70,6 @@ label>input,label>select{margin-top:4px}
 .kpi{background:var(--card);border-radius:var(--r);padding:12px 10px}
 .kpi small{color:var(--mut);display:block;font-size:12px}
 .kpi b{font-size:17px;font-variant-numeric:tabular-nums}
-.kpi.ok b{color:var(--ac)}
-.kpi.pend b{color:var(--ac2)}
 .scroll{overflow-x:auto;background:var(--card);border-radius:var(--r);padding:4px 10px}
 table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums;font-size:15px}
 th,td{padding:9px 6px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}
@@ -98,7 +94,6 @@ tfoot td{font-weight:800;border-bottom:0}
   .printonly{display:block}
   .kpi,.scroll{background:#fff;border:1px solid #999;color:#000}
   .kpi small,th,h3{color:#333}
-  .kpi.ok b,.kpi.pend b{color:#000}
   .scroll{overflow:visible;padding:0 4px}
   th,td{border-color:#bbb;padding:4px;font-size:11px}
 }
@@ -114,10 +109,6 @@ tfoot td{font-weight:800;border-bottom:0}
       <button id="next" class="ico" aria-label="Próximo dia">›</button>
     </div>
     <div id="itens"></div>
-    <div class="item rec">
-      <div class="nm"><b>Recebido</b><small id="recinfo"></small></div>
-      <div class="recw"><input id="rec" class="val" inputmode="decimal" placeholder="0,00" aria-label="Recebido em euros"><button id="recall" class="chip">= Total do dia</button></div>
-    </div>
     <button id="irhoje" class="chip" hidden>Voltar para hoje</button>
   </section>
 
@@ -133,8 +124,8 @@ tfoot td{font-weight:800;border-bottom:0}
     <h2 class="printonly" id="ptitle"></h2>
     <div class="kpis">
       <div class="kpi"><small>Total geral</small><b id="k-tot"></b></div>
-      <div class="kpi ok"><small>Recebido</small><b id="k-rec"></b></div>
-      <div class="kpi pend"><small>Pendente</small><b id="k-pend"></b></div>
+      <div class="kpi"><small>Serviços</small><b id="k-serv"></b></div>
+      <div class="kpi"><small>Dias</small><b id="k-dias"></b></div>
     </div>
     <h3>Por categoria</h3>
     <div class="scroll"><table id="t-cat"></table></div>
@@ -161,7 +152,7 @@ tfoot td{font-weight:800;border-bottom:0}
       <button id="bk-imp" class="btn">Restaurar backup (JSON)</button>
       <button id="csv-imp" class="btn">Importar planilha (CSV)</button>
     </div>
-    <p class="nota">CSV: precisa de coluna DIA e colunas com os mesmos nomes dos itens (ex.: INSTALAÇÃO, GORJA, RECEBIDO). Dias do CSV substituem os mesmos dias já lançados.</p>
+    <p class="nota">CSV: precisa de coluna DIA e colunas com os mesmos nomes dos itens (ex.: INSTALAÇÃO POST/CVP, INCENTIVO). Dias do CSV substituem os mesmos dias já lançados.</p>
     <input type="file" id="f-json" accept=".json,application/json" hidden>
     <input type="file" id="f-csv" accept=".csv,text/csv,text/plain" hidden>
   </section>
@@ -184,22 +175,32 @@ tfoot td{font-weight:800;border-bottom:0}
 /* ========== DADOS ==========
    Todo acesso aos dados passa por "store". Para usar um banco remoto no futuro,
    basta reescrever estes métodos (mesmas entradas/saídas).
-   Dia salvo: { v: { idItem: {q, p, t?} | {t} }, rec }
+   Dia salvo: { v: { idItem: {q, p, t?} | {t} } }
      q = quantidade, p = preço unitário no momento do lançamento, t = valor manual (€). */
 const KEY = 'ganhos.v1';
-const PADRAO = { versao: 1, dias: {}, itens: [
-  { id: 'inst',      nome: 'Instalação',      tipo: 'qtd',   preco: 40, ativo: true },
+const PADRAO = { versao: 2, dias: {}, itens: [
+  { id: 'inst42',    nome: 'Instalação Post/CVP',        tipo: 'qtd', preco: 42, ativo: true },
+  { id: 'inst',      nome: 'Instalação Interior/Parede', tipo: 'qtd', preco: 39, ativo: true },
   { id: 'avaria',    nome: 'Avaria/Particip', tipo: 'qtd',   preco: 10, ativo: true, livre: true },
-  { id: 'div11',     nome: 'Diversos 11€',    tipo: 'qtd',   preco: 11, ativo: true },
   { id: 'div15',     nome: 'Diversos 15€',    tipo: 'qtd',   preco: 15, ativo: true },
   { id: 'lacete',    nome: 'Lacete',          tipo: 'qtd',   preco: 0,  ativo: true, livre: true },
   { id: 'incentivo', nome: 'Incentivo',       tipo: 'valor', ativo: true },
-  { id: 'gorja',     nome: 'Gorja',           tipo: 'valor', ativo: true },
-  { id: 'biscate',   nome: 'Biscate',         tipo: 'valor', ativo: true },
 ]};
+// 2026-12-13: instalação dividida em Post/CVP (42 €) e Interior/Parede (39 €); saem Diversos 11€, Gorja, Biscate e Recebido.
+// Itens sem lançamentos somem; com lançamentos ficam escondidos para não mudar totais antigos.
+function migrarV2(db) {
+  const usados = new Set(Object.values(db.dias).flatMap(r => Object.keys(r.v || {})));
+  const inst = db.itens.find(i => i.id === 'inst');
+  if (inst) { inst.nome = 'Instalação Interior/Parede'; inst.preco = 39; }
+  if (!db.itens.some(i => i.id === 'inst42')) db.itens.splice(Math.max(0, db.itens.indexOf(inst)), 0, { id: 'inst42', nome: 'Instalação Post/CVP', tipo: 'qtd', preco: 42, ativo: true });
+  const sair = ['div11', 'gorja', 'biscate'];
+  db.itens = db.itens.filter(i => !sair.includes(i.id) || usados.has(i.id));
+  for (const i of db.itens) if (sair.includes(i.id)) i.ativo = false;
+  db.versao = 2;
+}
 const store = {
   db: null,
-  load() { try { this.db = JSON.parse(localStorage.getItem(KEY)); } catch {} if (!this.db?.itens) this.db = structuredClone(PADRAO); },
+  load() { try { this.db = JSON.parse(localStorage.getItem(KEY)); } catch {} if (!this.db?.itens) this.db = structuredClone(PADRAO); if ((this.db.versao || 1) < 2) { migrarV2(this.db); this.persist(); } },
   persist() { localStorage.setItem(KEY, JSON.stringify(this.db)); },
   itens() { return this.db.itens; },
   salvarItens(it) { this.db.itens = it; this.persist(); },
@@ -242,7 +243,7 @@ const totalDia = reg => reg ? r2(store.itens().reduce((s, it) => s + linha(it, r
 
 /* ========== LANÇAR ========== */
 let cur, dirty = false;
-function abrirDia(d) { const reg = store.dia(d); cur = { data: d, v: structuredClone(reg?.v || {}), rec: reg?.rec || 0 }; dirty = false; renderLancar(); }
+function abrirDia(d) { const reg = store.dia(d); cur = { data: d, v: structuredClone(reg?.v || {}) }; dirty = false; renderLancar(); }
 function trocarDia(d) { if (dirty && !confirm('Há alterações não salvas neste dia. Descartar?')) return false; abrirDia(d); return true; }
 function mudou() { dirty = true; atualizarTotal(); }
 
@@ -256,7 +257,6 @@ function renderLancar() {
   $('#dinput').value = cur.data;
   const box = $('#itens'); box.innerHTML = '';
   for (const it of store.itens()) if (it.ativo || cur.v[it.id]) box.append(it.tipo === 'valor' ? rowValor(it) : rowQtd(it));
-  $('#rec').value = cur.rec ? fmtN(cur.rec) : '';
   atualizarTotal();
 }
 
@@ -315,18 +315,15 @@ function rowValor(it) {
 }
 
 function atualizarTotal() {
-  const t = totalDia(cur), falta = r2(t - cur.rec);
-  $('#tdia').textContent = eur(t);
+  $('#tdia').textContent = eur(totalDia(cur));
   $('#salvar').classList.toggle('dirty', dirty);
   $('#salvar').textContent = dirty ? 'Salvar dia •' : 'Salvar dia';
-  $('#recinfo').textContent = !t && !cur.rec ? 'quanto já entrou' : falta > 0 ? `falta ${eur(falta)}` : falta < 0 ? `${eur(-falta)} a mais` : 'tudo recebido ✓';
 }
 
 function salvar() {
   const v = {};
   for (const [id, e] of Object.entries(cur.v)) if ((e.q || 0) > 0 || (e.t != null && num(e.t) !== 0)) v[id] = e;
-  const rec = r2(cur.rec);
-  store.salvarDia(cur.data, Object.keys(v).length || rec ? { v, rec } : null);
+  store.salvarDia(cur.data, Object.keys(v).length ? { v } : null);
   cur.v = structuredClone(v); dirty = false; atualizarTotal(); toast('Dia salvo ✓');
 }
 
@@ -340,41 +337,41 @@ function periodo() {
 function resumo(de, ate) {
   const dias = store.dias(de, ate);
   const cat = store.itens().map(it => ({ it, q: 0, v: 0 }));
-  let tot = 0, rec = 0;
+  let tot = 0;
   for (const [, reg] of dias) {
     for (const c of cat) { const e = reg.v?.[c.it.id]; if (c.it.tipo === 'qtd') c.q += e?.q || 0; c.v += linha(c.it, e); }
-    tot += totalDia(reg); rec += reg.rec || 0;
+    tot += totalDia(reg);
   }
-  return { dias, cat: cat.filter(c => c.it.ativo || c.v || c.q), tot: r2(tot), rec: r2(rec) };
+  return { dias, cat: cat.filter(c => c.it.ativo || c.v || c.q), tot: r2(tot) };
 }
 function renderRel() {
   const [de, ate] = periodo(), R = resumo(de, ate);
   $('#ptitle').textContent = `Relatório de serviços — ${brData(de)} a ${brData(ate)}`;
-  $('#k-tot').textContent = eur(R.tot); $('#k-rec').textContent = eur(R.rec); $('#k-pend').textContent = eur(R.tot - R.rec);
   const servQ = R.cat.reduce((s, c) => s + c.q, 0);
+  $('#k-tot').textContent = eur(R.tot); $('#k-serv').textContent = servQ; $('#k-dias').textContent = R.dias.length;
   $('#t-cat').innerHTML = `<thead><tr><th>Item</th><th>Qtd</th><th>Valor</th></tr></thead><tbody>${
     R.cat.map(c => `<tr><td>${esc(c.it.nome)}</td><td>${c.it.tipo === 'qtd' ? c.q : '—'}</td><td>${eur(c.v)}</td></tr>`).join('')
   }</tbody><tfoot><tr><td>Total serv. / Geral</td><td>${servQ}</td><td>${eur(R.tot)}</td></tr></tfoot>`;
   if (!R.dias.length) { $('#t-dias').innerHTML = '<tbody><tr><td class="vazio">Nenhum dia lançado neste período.</td></tr></tbody>'; return; }
   const cols = R.cat.map(c => c.it), soma = cols.map(() => 0);
   const dow = new Intl.DateTimeFormat('pt-PT', { weekday: 'short' });
-  $('#t-dias').innerHTML = `<thead><tr><th>Dia</th>${cols.map(it => `<th>${esc(it.nome)}${it.tipo === 'valor' ? ' €' : ''}</th>`).join('')}<th>Total</th><th>Receb.</th></tr></thead><tbody>${
+  $('#t-dias').innerHTML = `<thead><tr><th>Dia</th>${cols.map(it => `<th>${esc(it.nome)}${it.tipo === 'valor' ? ' €' : ''}</th>`).join('')}<th>Total</th></tr></thead><tbody>${
     R.dias.map(([d, reg]) => `<tr data-d="${d}"><td>${d.slice(8)}/${d.slice(5, 7)} ${dow.format(toDate(d)).replace('.', '')}</td>${cols.map((it, i) => {
       const e = reg.v?.[it.id], x = it.tipo === 'qtd' ? (e?.q || 0) : linha(it, e); soma[i] += x;
       return `<td>${x ? (it.tipo === 'qtd' ? x : fmtN(x)) : '·'}</td>`;
-    }).join('')}<td><b>${fmtN(totalDia(reg))}</b></td><td>${reg.rec ? fmtN(reg.rec) : '·'}</td></tr>`).join('')
-  }</tbody><tfoot><tr><td>Total</td>${cols.map((it, i) => `<td>${it.tipo === 'qtd' ? soma[i] : fmtN(soma[i])}</td>`).join('')}<td>${fmtN(R.tot)}</td><td>${fmtN(R.rec)}</td></tr></tfoot>`;
+    }).join('')}<td><b>${fmtN(totalDia(reg))}</b></td></tr>`).join('')
+  }</tbody><tfoot><tr><td>Total</td>${cols.map((it, i) => `<td>${it.tipo === 'qtd' ? soma[i] : fmtN(soma[i])}</td>`).join('')}<td>${fmtN(R.tot)}</td></tr></tfoot>`;
 }
 function exportarCSV() {
   const [de, ate] = periodo(), { dias, cat } = resumo(de, ate), itens = cat.map(c => c.it);
   const head = ['DIA'];
   for (const it of itens) { head.push(it.nome.toUpperCase()); if (it.tipo === 'qtd') head.push(it.nome.toUpperCase() + ' (€)'); }
-  head.push('TOTAL', 'RECEBIDO', 'PENDENTE');
+  head.push('TOTAL');
   const rows = [head], soma = head.map(() => 0);
   for (const [d, reg] of dias) {
     const r = [brData(d)];
     for (const it of itens) { const e = reg.v?.[it.id]; if (it.tipo === 'qtd') r.push(e?.q || 0); r.push(r2(linha(it, e))); }
-    const t = totalDia(reg); r.push(t, reg.rec || 0, r2(t - (reg.rec || 0)));
+    r.push(totalDia(reg));
     r.forEach((x, i) => { if (i) soma[i] += x; }); rows.push(r);
   }
   rows.push(['TOTAL', ...soma.slice(1)]);
@@ -410,7 +407,7 @@ function importarCSV(txt) {
   const linhas = parseCSV(txt, sep).filter(r => r.some(c => c.trim()));
   const norm = s => String(s).normalize('NFD').replace(/[̀-ͯ]/g, '').toUpperCase().replace(/\s+/g, ' ').trim();
   const head = (linhas[0] || []).map(norm), col = n => head.indexOf(norm(n));
-  const iDia = col('DIA'), iRec = col('RECEBIDO');
+  const iDia = col('DIA');
   if (iDia < 0) throw Error('Coluna DIA não encontrada no CSV');
   let n = 0;
   for (const row of linhas.slice(1)) {
@@ -426,8 +423,7 @@ function importarCSV(txt) {
         v[it.id] = e;
       } else { const t = iq >= 0 ? num(row[iq]) : 0; if (t) v[it.id] = { t }; }
     }
-    const rec = iRec >= 0 ? num(row[iRec]) : 0;
-    if (Object.keys(v).length || rec) { store.salvarDia(d, { v, rec }, true); n++; }
+    if (Object.keys(v).length) { store.salvarDia(d, { v }, true); n++; }
   }
   store.persist(); return n;
 }
@@ -470,10 +466,6 @@ $('#next').onclick = () => trocarDia(addDays(cur.data, 1));
 $('#irhoje').onclick = () => trocarDia(hoje());
 $('#dinput').onclick = e => { try { e.target.showPicker(); } catch {} };
 $('#dinput').onchange = e => { if (!e.target.value || !trocarDia(e.target.value)) e.target.value = cur.data; };
-$('#rec').oninput = e => { cur.rec = num(e.target.value); mudou(); };
-$('#rec').onfocus = e => e.target.select();
-$('#rec').onblur = e => e.target.value = cur.rec ? fmtN(cur.rec) : '';
-$('#recall').onclick = () => { cur.rec = totalDia(cur); $('#rec').value = fmtN(cur.rec); mudou(); };
 $('#salvar').onclick = salvar;
 
 document.querySelectorAll('.seg button').forEach(b => b.onclick = () => {
@@ -521,6 +513,11 @@ function autoteste() {
     linha(iv, { t: '5,5' }) === 5.5, num('1.234,56') === 1234.56, num('12.5') === 12.5,
     parseData('03/02/2026') === '2026-02-03', parseData('2026-12-11') === '2026-12-11', parseData('32/01/2026') === null, parseData('TOTAL') === null,
     parseCSV('a;"b;c"\r\n1;2', ';')[0][1] === 'b;c' && parseCSV('a;"b;c"\r\n1;2', ';')[1][1] === '2',
+    (() => { // v1 com Gorja usada e Biscate sem uso
+      const db = { dias: { '2026-12-01': { v: { inst: { q: 1, p: 40 }, gorja: { t: 5 } }, rec: 10 } }, itens: [{ id: 'inst', nome: 'Instalação', tipo: 'qtd', preco: 40, ativo: true }, { id: 'div11', tipo: 'qtd', ativo: true }, { id: 'gorja', tipo: 'valor', ativo: true }, { id: 'biscate', tipo: 'valor', ativo: true }] };
+      migrarV2(db);
+      return db.itens.map(i => i.id + (i.ativo ? '' : '-')).join() === 'inst42,inst,gorja-' && db.itens[1].preco === 39 && db.dias['2026-12-01'].v.inst.p === 40;
+    })(),
   ];
   const falhas = casos.map((ok, i) => ok ? null : i).filter(i => i !== null);
   return falhas.length ? 'FALHOU casos ' + falhas.join(',') : 'OK (' + casos.length + ' casos)';
