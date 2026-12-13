@@ -178,12 +178,14 @@ tfoot td{font-weight:800;border-bottom:0}
    Dia salvo: { v: { idItem: {q, p, t?} | {t} } }
      q = quantidade, p = preço unitário no momento do lançamento, t = valor manual (€). */
 const KEY = 'ganhos.v1';
-const PADRAO = { versao: 2, dias: {}, itens: [
-  { id: 'inst42',    nome: 'Instalação Post/CVP',        tipo: 'qtd', preco: 42, ativo: true },
-  { id: 'inst',      nome: 'Instalação Interior/Parede', tipo: 'qtd', preco: 39, ativo: true },
-  { id: 'avaria',    nome: 'Avaria/Particip', tipo: 'qtd',   preco: 10, ativo: true, livre: true },
-  { id: 'div15',     nome: 'Diversos 15€',    tipo: 'qtd',   preco: 15, ativo: true },
-  { id: 'lacete',    nome: 'Lacete',          tipo: 'qtd',   preco: 0,  ativo: true, livre: true },
+const PADRAO = { versao: 3, dias: {}, itens: [
+  { id: 'inst42',    nome: 'Instalação Poste/CVP',                tipo: 'qtd', preco: 42.24, ativo: true },
+  { id: 'inst',      nome: 'Instalação Interior/Parede',          tipo: 'qtd', preco: 38.24, ativo: true },
+  { id: 'equip',     nome: 'Instalação de equipamento adicional', tipo: 'qtd', preco: 2.35,  ativo: true },
+  { id: 'ont',       nome: 'Troca de ONT + HGW por FGW',          tipo: 'qtd', preco: 23.10, ativo: true },
+  { id: 'avaria',    nome: 'Avaria/Particip',                     tipo: 'qtd', preco: 15.62, ativo: true, livre: true },
+  { id: 'div15',     nome: 'Diversos 15€',                        tipo: 'qtd', preco: 15,    ativo: true },
+  { id: 'lacete',    nome: 'Lacete da fibra',                     tipo: 'qtd', preco: 0.12,  ativo: true, livre: true, un: 'm' },
   { id: 'incentivo', nome: 'Incentivo',       tipo: 'valor', ativo: true },
 ]};
 // 2026-12-13: instalação dividida em Post/CVP (42 €) e Interior/Parede (39 €); saem Diversos 11€, Gorja, Biscate e Recebido.
@@ -198,9 +200,18 @@ function migrarV2(db) {
   for (const i of db.itens) if (sair.includes(i.id)) i.ativo = false;
   db.versao = 2;
 }
+// 2026-12-13: valores corretos; Lacete passa a ser por metro; entram Equipamento adicional e Troca de ONT + HGW por FGW.
+// Dias já salvos mantêm o preço gravado (Config > "Aplicar preços novos..." corrige se quiser).
+function migrarV3(db) {
+  const muda = { inst42: { nome: 'Instalação Poste/CVP', preco: 42.24 }, inst: { preco: 38.24 }, avaria: { preco: 15.62 }, lacete: { nome: 'Lacete da fibra', preco: 0.12, un: 'm' } };
+  for (const i of db.itens) Object.assign(i, muda[i.id]);
+  const novos = [{ id: 'equip', nome: 'Instalação de equipamento adicional', tipo: 'qtd', preco: 2.35, ativo: true }, { id: 'ont', nome: 'Troca de ONT + HGW por FGW', tipo: 'qtd', preco: 23.10, ativo: true }];
+  db.itens.splice(db.itens.findIndex(i => i.id === 'inst') + 1, 0, ...novos.filter(n => !db.itens.some(i => i.id === n.id)));
+  db.versao = 3;
+}
 const store = {
   db: null,
-  load() { try { this.db = JSON.parse(localStorage.getItem(KEY)); } catch {} if (!this.db?.itens) this.db = structuredClone(PADRAO); if ((this.db.versao || 1) < 2) { migrarV2(this.db); this.persist(); } },
+  load() { try { this.db = JSON.parse(localStorage.getItem(KEY)); } catch {} if (!this.db?.itens) this.db = structuredClone(PADRAO); const v = this.db.versao || 1; if (v < 2) migrarV2(this.db); if (v < 3) { migrarV3(this.db); this.persist(); } },
   persist() { localStorage.setItem(KEY, JSON.stringify(this.db)); },
   itens() { return this.db.itens; },
   salvarItens(it) { this.db.itens = it; this.persist(); },
@@ -272,7 +283,7 @@ function rowQtd(it) {
     const x = e(), v = linha(it, x);
     if (document.activeElement !== q) q.value = x?.q || 0;
     el.classList.toggle('on', !!x);
-    el.querySelector('.pu').textContent = `${eur(x?.p ?? it.preco ?? 0)} / un`;
+    el.querySelector('.pu').textContent = `${eur(x?.p ?? it.preco ?? 0)} / ${it.un || 'un'}`;
     if (tot) {
       if (document.activeElement !== tot) tot.value = v ? fmtN(v) : '';
       tot.classList.toggle('man', x?.t != null);
@@ -509,6 +520,7 @@ addEventListener('beforeunload', e => { if (dirty) { e.preventDefault(); e.retur
 function autoteste() {
   const iq = { id: 'x', tipo: 'qtd', preco: 40 }, iv = { id: 'y', tipo: 'valor' };
   const casos = [
+    r2(linha({ tipo: 'qtd', preco: 0.12 }, { q: 150 })) === 18, r2(linha({ tipo: 'qtd', preco: 38.24 }, { q: 3 })) === 114.72,
     linha(iq, { q: 3, p: 40 }) === 120, linha(iq, { q: 3, p: 10, t: 22 }) === 22, linha(iq, { q: 2 }) === 80,
     linha(iv, { t: '5,5' }) === 5.5, num('1.234,56') === 1234.56, num('12.5') === 12.5,
     parseData('03/02/2026') === '2026-02-03', parseData('2026-12-11') === '2026-12-11', parseData('32/01/2026') === null, parseData('TOTAL') === null,
@@ -516,7 +528,9 @@ function autoteste() {
     (() => { // v1 com Gorja usada e Biscate sem uso
       const db = { dias: { '2026-12-01': { v: { inst: { q: 1, p: 40 }, gorja: { t: 5 } }, rec: 10 } }, itens: [{ id: 'inst', nome: 'Instalação', tipo: 'qtd', preco: 40, ativo: true }, { id: 'div11', tipo: 'qtd', ativo: true }, { id: 'gorja', tipo: 'valor', ativo: true }, { id: 'biscate', tipo: 'valor', ativo: true }] };
       migrarV2(db);
-      return db.itens.map(i => i.id + (i.ativo ? '' : '-')).join() === 'inst42,inst,gorja-' && db.itens[1].preco === 39 && db.dias['2026-12-01'].v.inst.p === 40;
+      const v2 = db.itens.map(i => i.id + (i.ativo ? '' : '-')).join() === 'inst42,inst,gorja-' && db.itens[1].preco === 39 && db.dias['2026-12-01'].v.inst.p === 40;
+      migrarV3(db);
+      return v2 && db.itens.map(i => i.id).join() === 'inst42,inst,equip,ont,gorja' && db.itens[1].preco === 38.24 && db.dias['2026-12-01'].v.inst.p === 40;
     })(),
   ];
   const falhas = casos.map((ok, i) => ok ? null : i).filter(i => i !== null);
