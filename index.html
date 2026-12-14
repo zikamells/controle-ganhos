@@ -56,6 +56,8 @@ label>input,label>select{margin-top:4px}
 .exr small{color:var(--mut);white-space:nowrap}
 .ctl.sm button{width:44px;height:44px;font-size:24px;background:var(--card)}
 .ctl.sm .p{background:var(--ac)}
+.xm{display:flex;align-items:center;gap:6px;color:var(--tx);font-weight:700}
+.xm input{width:96px;min-height:44px;text-align:right;font-size:19px;font-weight:800;background:var(--card)}
 .ctl.sm b{min-width:26px;text-align:center;font-size:19px;font-variant-numeric:tabular-nums}
 .ocres{display:grid;gap:6px;margin-top:8px}
 .ocres button{text-align:left;background:var(--card);border-radius:10px;padding:12px;min-height:48px}
@@ -212,19 +214,19 @@ tfoot td{font-weight:800;border-bottom:0}
 /* ========== DADOS ==========
    Todo acesso aos dados passa por "store". Para usar um banco remoto no futuro,
    basta reescrever estes métodos (mesmas entradas/saídas).
-   Dia salvo: { v: { idItem: {q, p, t?} | {t} }, oc?: ['nº ocorrência', ...], ocx?: { 'nº': [idItemExtra, ...] } }
+   Dia salvo: { v: { idItem: {q, p, t?} | {t} }, oc?: ['nº ocorrência', ...], ocx?: { 'nº': { idItemExtra: qtd } } }
    oct?: { 'nº': idItemTipo }. Itens ocTipo:true (instalações) e extra:true (Wi-Fi, equipamento) só entram pela ocorrência;
    a quantidade em v é a contagem nas ocorrências do dia.
      q = quantidade, p = preço unitário no momento do lançamento, t = valor manual (€). */
 const KEY = 'ganhos.v1';
-const PADRAO = { versao: 6, dias: {}, itens: [
+const PADRAO = { versao: 7, dias: {}, itens: [
   { id: 'inst42',    nome: 'Instalação Poste/CVP',                tipo: 'qtd', preco: 42.24, ativo: true, ocTipo: true },
   { id: 'inst',      nome: 'Instalação Interior/Parede',          tipo: 'qtd', preco: 38.24, ativo: true, ocTipo: true },
   { id: 'equip',     nome: 'Instalação de equipamento adicional', tipo: 'qtd', preco: 2.35,  ativo: true, extra: true },
   { id: 'ont',       nome: 'Troca de ONT + HGW por FGW',          tipo: 'qtd', preco: 23.10, ativo: true },
   { id: 'avaria',    nome: 'Avaria/Particip',                     tipo: 'qtd', preco: 15.62, ativo: true, livre: true },
   { id: 'div15',     nome: 'Diversos 15€',                        tipo: 'qtd', preco: 15,    ativo: true },
-  { id: 'lacete',    nome: 'Lacete da fibra',                     tipo: 'qtd', preco: 0.12,  ativo: true, livre: true, un: 'm' },
+  { id: 'lacete',    nome: 'Lacete da fibra',                     tipo: 'qtd', preco: 0.12,  ativo: true, extra: true, un: 'm' },
   { id: 'wifi',      nome: 'Extensor Wi-Fi',                      tipo: 'qtd', preco: 9,     ativo: true, extra: true },
   { id: 'incentivo', nome: 'Incentivo',       tipo: 'valor', ativo: true },
 ]};
@@ -267,9 +269,21 @@ function migrarV6(db) {
   for (const i of db.itens) if (i.id === 'inst42' || i.id === 'inst') i.ocTipo = true;
   db.versao = 6;
 }
+// 2026-12-14: Lacete da fibra (metros) entra na ocorrência; extras passam de lista repetida ['equip','equip'] para { equip: 2 }.
+function migrarV7(db) {
+  for (const r of Object.values(db.dias)) for (const o in r.ocx || {})
+    if (Array.isArray(r.ocx[o])) r.ocx[o] = r.ocx[o].reduce((m, id) => (m[id] = (m[id] || 0) + 1, m), {});
+  const l = db.itens.find(i => i.id === 'lacete'); if (l) l.extra = true;
+  db.versao = 7;
+}
 const store = {
   db: null,
-  load() { try { this.db = JSON.parse(localStorage.getItem(KEY)); } catch {} if (!this.db?.itens) this.db = structuredClone(PADRAO); const v = this.db.versao || 1; if (v < 2) migrarV2(this.db); if (v < 3) migrarV3(this.db); if (v < 4) migrarV4(this.db); if (v < 5) migrarV5(this.db); if (v < 6) { migrarV6(this.db); this.persist(); } },
+  load() { try { this.db = JSON.parse(localStorage.getItem(KEY)); } catch {} if (!this.db?.itens) this.db = structuredClone(PADRAO); if (this.migrar()) this.persist(); },
+  migrar() { // aplica as migrações que faltam; true se mudou algo
+    const v = this.db.versao || 1, m = [, , migrarV2, migrarV3, migrarV4, migrarV5, migrarV6, migrarV7];
+    for (let i = Math.max(v + 1, 2); i < m.length; i++) m[i](this.db);
+    return v < m.length - 1;
+  },
   persist() { localStorage.setItem(KEY, JSON.stringify(this.db)); },
   itens() { return this.db.itens; },
   salvarItens(it) { this.db.itens = it; this.persist(); },
@@ -280,7 +294,7 @@ const store = {
   usados() { return new Set(Object.values(this.db.dias).flatMap(r => Object.keys(r.v || {}))); },
   aplicarPrecos(precos) { for (const r of Object.values(this.db.dias)) for (const [id, e] of Object.entries(r.v || {})) if (e.q != null && precos[id] != null) e.p = precos[id]; },
   exportar() { return JSON.stringify(this.db, null, 1); },
-  importar(o) { if (!o || !Array.isArray(o.itens) || typeof o.dias !== 'object') throw Error('Arquivo de backup inválido'); this.db = o; this.persist(); },
+  importar(o) { if (!o || !Array.isArray(o.itens) || typeof o.dias !== 'object') throw Error('Arquivo de backup inválido'); this.db = o; this.migrar(); this.persist(); }, // backup antigo também é convertido
 };
 
 /* ========== UTIL ========== */
@@ -327,7 +341,7 @@ function renderLancar() {
   $('#dinput').value = cur.data;
   const box = $('#itens'); box.innerHTML = '';
   // itens da ocorrência só aparecem aqui se foram lançados do jeito antigo (− +) e não estão em nenhuma ocorrência
-  const ligado = id => cur.oc.some(o => cur.oct[o] === id || cur.ocx[o]?.includes(id));
+  const ligado = id => cur.oc.some(o => cur.oct[o] === id || cur.ocx[o]?.[id]);
   for (const it of store.itens()) if (it.extra || it.ocTipo ? cur.v[it.id] && !ligado(it.id) : it.ativo || cur.v[it.id]) box.append(it.tipo === 'valor' ? rowValor(it) : rowQtd(it));
   renderOc();
   atualizarTotal();
@@ -394,27 +408,32 @@ function atualizarTotal() {
 }
 
 // formulário: nº + tipo (id de item ocTipo, ou '' = outro serviço, só registro) + extras; ocEdit = nº sendo editado
-let form = { tipo: null, x: [] }, ocEdit = null;
+let form = { tipo: null, x: {} }, ocEdit = null;
 const itemDe = id => store.itens().find(i => i.id === id);
 const precoNoDia = id => cur.v[id]?.p ?? itemDe(id)?.preco ?? 0;
-const valorOc = (tipo, x) => (tipo ? precoNoDia(tipo) : 0) + x.reduce((s, id) => s + precoNoDia(id), 0);
+const valorOc = (tipo, x) => (tipo ? precoNoDia(tipo) : 0) + Object.entries(x).reduce((s, [id, n]) => s + precoNoDia(id) * n, 0);
 const curto = n => n.replace(/^Instalação\s+/i, '');
-const extrasTxt = x => [...new Set(x)].map(id => nomeItem(id) + (contaX(x, id) > 1 ? ` ×${contaX(x, id)}` : '')).join(' + ');
-function limparForm() { form = { tipo: null, x: [] }; ocEdit = null; $('#ocin').value = ''; }
+const extrasTxt = x => Object.entries(x).map(([id, n]) => nomeItem(id) + (itemDe(id)?.un ? ` ${n} ${itemDe(id).un}` : n > 1 ? ` ×${n}` : '')).join(' + ');
+function limparForm() { form = { tipo: null, x: {} }; ocEdit = null; $('#ocin').value = ''; }
+function pintarBtn() {
+  const val = form.tipo == null ? 0 : valorOc(form.tipo, form.x);
+  $('#ocbtn').textContent = (ocEdit != null ? 'Salvar alterações' : 'Adicionar') + (val ? ` · ${eur(val)}` : '');
+}
 function renderOc() {
   const tipos = store.itens().filter(it => it.ocTipo && (it.ativo || it.id === form.tipo));
   $('#octipos').innerHTML = tipos.map(it => `<button data-t="${it.id}" aria-pressed="${form.tipo === it.id}">${esc(curto(it.nome))}<small>${eur(it.preco)}</small></button>`).join('')
     + `<button data-t="" aria-pressed="${form.tipo === ''}">Outro<small>só registrar nº</small></button>`;
-  const ex = store.itens().filter(it => it.extra && (it.ativo || form.x.includes(it.id)));
+  const ex = store.itens().filter(it => it.extra && (it.ativo || form.x[it.id]));
   $('#ocext').hidden = !ex.length;
-  $('#ocext').innerHTML = ex.map(it => `<div class="exr"><span>${esc(it.nome)} <small>+${eur(it.preco)}</small></span><div class="ctl sm"><button data-x="${it.id}" data-d="-1" aria-label="Menos ${esc(it.nome)}">−</button><b>${contaX(form.x, it.id)}</b><button class="p" data-x="${it.id}" data-d="1" aria-label="Mais ${esc(it.nome)}">+</button></div></div>`).join('');
-  const val = form.tipo == null ? 0 : valorOc(form.tipo, form.x);
-  $('#ocbtn').textContent = (ocEdit != null ? 'Salvar alterações' : 'Adicionar') + (val ? ` · ${eur(val)}` : '');
+  $('#ocext').innerHTML = ex.map(it => `<div class="exr"><span>${esc(it.nome)} <small>+${eur(it.preco)}${it.un ? ' / ' + esc(it.un) : ''}</small></span>${it.un
+    ? `<label class="xm"><input data-m="${it.id}" inputmode="numeric" placeholder="0" value="${form.x[it.id] || ''}" aria-label="${esc(it.nome)} em ${esc(it.un)}"> ${esc(it.un)}</label>`
+    : `<div class="ctl sm"><button data-x="${it.id}" data-d="-1" aria-label="Menos ${esc(it.nome)}">−</button><b>${contaX(form.x, it.id)}</b><button class="p" data-x="${it.id}" data-d="1" aria-label="Mais ${esc(it.nome)}">+</button></div>`}</div>`).join('');
+  pintarBtn();
   $('#occancel').hidden = ocEdit == null;
   $('#ocinfo').textContent = cur.oc.length ? `${cur.oc.length} neste dia · toque para editar` : 'nº, tipo e extras, depois Adicionar';
   $('#oclist').innerHTML = cur.oc.map((o, i) => {
-    const t = cur.oct[o], x = cur.ocx[o] || [], v = valorOc(t, x);
-    return `<div class="occard${o === ocEdit ? ' ed' : ''}"><button class="oce" data-i="${i}"><span><b>${esc(o)}</b> · ${t ? esc(curto(nomeItem(t))) : 'Outro'}</span>${x.length ? `<small>+ ${esc(extrasTxt(x))}</small>` : ''}${v ? `<span class="v">${eur(v)}</span>` : ''}</button><button class="del" data-del="${i}" aria-label="Remover ocorrência ${esc(o)}">×</button></div>`;
+    const t = cur.oct[o], x = cur.ocx[o] || {}, v = valorOc(t, x);
+    return `<div class="occard${o === ocEdit ? ' ed' : ''}"><button class="oce" data-i="${i}"><span><b>${esc(o)}</b> · ${t ? esc(curto(nomeItem(t))) : 'Outro'}</span>${Object.keys(x).length ? `<small>+ ${esc(extrasTxt(x))}</small>` : ''}${v ? `<span class="v">${eur(v)}</span>` : ''}</button><button class="del" data-del="${i}" aria-label="Remover ocorrência ${esc(o)}">×</button></div>`;
   }).join('');
 }
 // quantidade dos itens da ocorrência = contagem no dia; só mexe nos ids alterados para não apagar lançamento antigo feito com − +
@@ -422,11 +441,11 @@ function recalcOc(ids) {
   for (const id of ids) {
     const it = itemDe(id); if (!it) continue;
     const q = cur.oc.reduce((n, o) => n + (cur.oct[o] === id ? 1 : 0) + contaX(cur.ocx[o], id), 0);
-    if (q) (cur.v[id] ||= { p: it.preco ?? 0 }).q = q; else delete cur.v[id];
+    if (q) { const e = cur.v[id] ||= { p: it.preco ?? 0 }; e.q = q; delete e.t; } else delete cur.v[id];
   }
 }
 function tirarOc(o) { // remove do dia e devolve os ids que mudaram
-  const ids = [...(cur.ocx[o] || []), cur.oct[o]].filter(Boolean);
+  const ids = [...Object.keys(cur.ocx[o] || {}), cur.oct[o]].filter(Boolean);
   delete cur.ocx[o]; delete cur.oct[o]; return ids;
 }
 function addOc() {
@@ -436,10 +455,10 @@ function addOc() {
   if (o !== ocEdit && cur.oc.includes(o)) return toast('Essa ocorrência já está neste dia'), false;
   const outro = store.comOc(o).find(([x, d]) => x === o && d !== cur.data);
   if (outro) toast(`Atenção: ${o} já lançada em ${brData(outro[1])}`);
-  const mexe = [...form.x, form.tipo].filter(Boolean);
+  const mexe = [...Object.keys(form.x), form.tipo].filter(Boolean);
   if (ocEdit != null) { mexe.push(...tirarOc(ocEdit)); cur.oc[cur.oc.indexOf(ocEdit)] = o; } else cur.oc.push(o);
   if (form.tipo) cur.oct[o] = form.tipo;
-  if (form.x.length) cur.ocx[o] = [...form.x];
+  if (Object.keys(form.x).length) cur.ocx[o] = { ...form.x };
   limparForm(); recalcOc(mexe); renderLancar(); mudou(); return true;
 }
 function salvar() {
@@ -454,12 +473,12 @@ function salvar() {
 /* ========== RELATÓRIOS ========== */
 // mesmo texto da ocorrência na tabela, na busca e no CSV (a importação lê de volta)
 const nomeItem = id => store.itens().find(i => i.id === id)?.nome || id;
-// ocx guarda o id repetido para cada unidade: ['equip','equip','wifi'] = 2 equipamentos + 1 Wi-Fi
-const contaX = (lista, id) => (lista || []).filter(x => x === id).length;
+// ocx[nº] = { idExtra: qtd }, ex.: { equip: 2, wifi: 1, lacete: 150 }
+const contaX = (x, id) => x?.[id] || 0;
 // "777 - Instalação Poste/CVP (Instalação de equipamento adicional ×2 + Extensor Wi-Fi)"
 const ocTxt = (reg, o) => {
-  const t = reg?.oct?.[o], l = reg?.ocx?.[o] || [];
-  return o + (t ? ` - ${nomeItem(t)}` : '') + (l.length ? ` (${extrasTxt(l)})` : '');
+  const t = reg?.oct?.[o], l = reg?.ocx?.[o] || {};
+  return o + (t ? ` - ${nomeItem(t)}` : '') + (Object.keys(l).length ? ` (${extrasTxt(l)})` : '');
 };
 const ocsTxt = reg => (reg.oc || []).map(o => ocTxt(reg, o)).join(', ');
 let modo = 'mes';
@@ -562,12 +581,11 @@ function importarCSV(txt) {
       const m = tok.match(/^([^\s(]+)(?:\s+-\s+([^(]+?))?\s*(?:\((.*)\))?$/); if (!m || oc.includes(m[1])) continue;
       oc.push(m[1]);
       const t = m[2] && store.itens().find(it => it.ocTipo && norm(it.nome) === norm(m[2]))?.id; if (t) oct[m[1]] = t;
-      const ids = (m[3] || '').split('+').flatMap(t => {
-        const [, nome, n] = t.trim().match(/^(.*?)(?:\s*[×x]\s*(\d+))?$/i);
+      for (const t of (m[3] || '').split('+')) { // "Nome ×2" ou "Nome 150 m"
+        const [, nome, n, mt] = t.trim().match(/^(.*?)(?:\s*[×x]\s*(\d+)|\s+(\d+)\s*m)?$/i);
         const id = store.itens().find(it => it.extra && norm(it.nome) === norm(nome))?.id;
-        return id ? Array(+(n || 1)).fill(id) : [];
-      });
-      if (ids.length) ocx[m[1]] = ids;
+        if (id) (ocx[m[1]] ||= {})[id] = (ocx[m[1]][id] || 0) + +(n || mt || 1);
+      }
     }
     for (const it of store.itens()) if ((it.extra || it.ocTipo) && !v[it.id]) { const q = oc.reduce((k, o) => k + (oct[o] === it.id ? 1 : 0) + contaX(ocx[o], it.id), 0); if (q) v[it.id] = { q, p: it.preco ?? 0 }; }
     if (Object.keys(v).length || oc.length) { const reg = { v }; if (oc.length) reg.oc = oc; if (Object.keys(ocx).length) reg.ocx = ocx; if (Object.keys(oct).length) reg.oct = oct; store.salvarDia(d, reg, true); n++; }
@@ -622,10 +640,15 @@ $('#ocbtn').onclick = addOc;
 $('#occancel').onclick = () => { limparForm(); renderOc(); };
 $('#ocin').onkeydown = e => { if (e.key === 'Enter') e.target.blur(); };
 $('#octipos').onclick = e => { const b = e.target.closest('button[data-t]'); if (b) { form.tipo = b.dataset.t; renderOc(); } };
+$('#ocext').oninput = e => { // metros: só atualiza o valor do botão para não perder o foco
+  const id = e.target.dataset.m; if (!id) return;
+  const n = Math.max(0, Math.round(num(e.target.value))); if (n) form.x[id] = n; else delete form.x[id];
+  pintarBtn();
+};
 $('#ocext').onclick = e => {
   const b = e.target.closest('button[data-x]'); if (!b) return;
-  const id = b.dataset.x, k = form.x.indexOf(id);
-  if (+b.dataset.d > 0) form.x.push(id); else if (k >= 0) form.x.splice(k, 1);
+  const id = b.dataset.x, n = (form.x[id] || 0) + +b.dataset.d;
+  if (n > 0) form.x[id] = n; else delete form.x[id];
   renderOc();
 };
 $('#oclist').onclick = e => {
@@ -637,7 +660,7 @@ $('#oclist').onclick = e => {
     recalcOc(ids); renderLancar(); return mudou();
   }
   const b = e.target.closest('button[data-i]'); if (!b) return;
-  const o = cur.oc[+b.dataset.i]; ocEdit = o; form = { tipo: cur.oct[o] ?? '', x: [...(cur.ocx[o] || [])] };
+  const o = cur.oc[+b.dataset.i]; ocEdit = o; form = { tipo: cur.oct[o] ?? '', x: { ...(cur.ocx[o] || {}) } };
   $('#ocin').value = o; renderOc(); $('#ocin').scrollIntoView({ block: 'center' });
 };
 $('#ocbusca').oninput = e => {
@@ -692,8 +715,9 @@ function autoteste() {
     linha(iv, { t: '5,5' }) === 5.5, num('1.234,56') === 1234.56, num('12.5') === 12.5,
     parseData('03/02/2026') === '2026-02-03', parseData('2026-12-11') === '2026-12-11', parseData('32/01/2026') === null, parseData('TOTAL') === null,
     parseCSV('a;"b;c"\r\n1;2', ';')[0][1] === 'b;c' && parseCSV('a;"b;c"\r\n1;2', ';')[1][1] === '2',
-    ocTxt({ ocx: { 1: ['a', 'a', 'b'] } }, '1') === '1 (a ×2 + b)' && contaX(['a', 'a', 'b'], 'a') === 2,
-    ocTxt({ oct: { 1: 'zz' }, ocx: { 1: ['a'] } }, '1') === '1 - zz (a)' && ocTxt({}, '9') === '9',
+    ocTxt({ ocx: { 1: { a: 2, b: 1 } } }, '1') === '1 (a ×2 + b)' && contaX({ a: 2 }, 'a') === 2 && contaX(undefined, 'a') === 0,
+    ocTxt({ oct: { 1: 'zz' }, ocx: { 1: { a: 1 } } }, '1') === '1 - zz (a)' && ocTxt({}, '9') === '9',
+    (() => { const d = { dias: { x: { ocx: { 7: ['equip', 'equip', 'wifi'] } } }, itens: [{ id: 'lacete' }] }; migrarV7(d); return JSON.stringify(d.dias.x.ocx[7]) === '{"equip":2,"wifi":1}' && d.itens[0].extra && d.versao === 7; })(),
     (() => { // v1 com Gorja usada e Biscate sem uso
       const db = { dias: { '2026-12-01': { v: { inst: { q: 1, p: 40 }, gorja: { t: 5 } }, rec: 10 } }, itens: [{ id: 'inst', nome: 'Instalação', tipo: 'qtd', preco: 40, ativo: true }, { id: 'div11', tipo: 'qtd', ativo: true }, { id: 'gorja', tipo: 'valor', ativo: true }, { id: 'biscate', tipo: 'valor', ativo: true }] };
       migrarV2(db);
