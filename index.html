@@ -47,7 +47,11 @@ label>input,label>select{margin-top:4px}
 .occ.sel{border-color:var(--ac)}
 .ocdet{margin-top:8px;padding:10px 12px;border-radius:10px;background:var(--card2)}
 .ocdet>small{color:var(--mut)}
-.ocdet .chk span{color:var(--mut)}
+.exr{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:52px}
+.exr small{color:var(--mut);white-space:nowrap}
+.ctl.sm button{width:44px;height:44px;font-size:24px;background:var(--card)}
+.ctl.sm .p{background:var(--ac)}
+.ctl.sm b{min-width:26px;text-align:center;font-size:19px;font-variant-numeric:tabular-nums}
 .ocres{display:grid;gap:6px;margin-top:8px}
 .ocres button{text-align:left;background:var(--card);border-radius:10px;padding:12px;min-height:48px}
 .nm b{display:block;font-size:17px}
@@ -385,12 +389,12 @@ function renderOc() {
   const ex = ocSel != null ? extrasDe(ocSel) : [];
   $('#ocdet').hidden = !ex.length;
   $('#ocdet').innerHTML = `<small>Extras da ocorrência ${esc(ocSel ?? '')}</small>` + ex.map(it =>
-    `<label class="chk"><input type="checkbox" data-x="${it.id}" ${cur.ocx[ocSel]?.includes(it.id) ? 'checked' : ''}> ${esc(it.nome)} <span>+${eur(it.preco)}</span></label>`).join('');
+    `<div class="exr"><span>${esc(it.nome)} <small>+${eur(it.preco)}</small></span><div class="ctl sm"><button data-x="${it.id}" data-d="-1" aria-label="Menos ${esc(it.nome)}">−</button><b>${contaX(cur.ocx[ocSel], it.id)}</b><button class="p" data-x="${it.id}" data-d="1" aria-label="Mais ${esc(it.nome)}">+</button></div></div>`).join('');
 }
 // quantidade dos itens extra = nº de ocorrências marcadas; só mexe nos ids alterados para não apagar lançamento antigo sem marca
 function recalcExtras(ids) {
   for (const it of store.itens()) if (it.extra && ids.includes(it.id)) {
-    const q = cur.oc.filter(o => cur.ocx[o]?.includes(it.id)).length;
+    const q = cur.oc.reduce((n, o) => n + contaX(cur.ocx[o], it.id), 0);
     if (q) (cur.v[it.id] ||= { p: it.preco ?? 0 }).q = q; else delete cur.v[it.id];
   }
 }
@@ -414,7 +418,12 @@ function salvar() {
 /* ========== RELATÓRIOS ========== */
 // "100200 (Extensor Wi-Fi)": mesmo texto na tabela, na busca e no CSV (a importação lê de volta)
 const nomeItem = id => store.itens().find(i => i.id === id)?.nome || id;
-const ocTxt = (reg, o) => o + (reg?.ocx?.[o]?.length ? ` (${reg.ocx[o].map(nomeItem).join(' + ')})` : '');
+// ocx guarda o id repetido para cada unidade: ['equip','equip','wifi'] = 2 equipamentos + 1 Wi-Fi
+const contaX = (lista, id) => (lista || []).filter(x => x === id).length;
+const ocTxt = (reg, o) => {
+  const l = reg?.ocx?.[o] || [];
+  return !l.length ? o : `${o} (${[...new Set(l)].map(id => nomeItem(id) + (contaX(l, id) > 1 ? ` ×${contaX(l, id)}` : '')).join(' + ')})`;
+};
 const ocsTxt = reg => (reg.oc || []).map(o => ocTxt(reg, o)).join(', ');
 let modo = 'mes';
 function periodo() {
@@ -515,10 +524,14 @@ function importarCSV(txt) {
     for (const tok of /[,(]/.test(cel) ? cel.split(/\s*[,;]\s*/) : cel.split(/\s+/)) { // formato antigo: só espaços
       const m = tok.match(/^([^\s(]+)\s*(?:\((.*)\))?$/); if (!m || oc.includes(m[1])) continue;
       oc.push(m[1]);
-      const ids = (m[2] || '').split('+').map(n => store.itens().find(it => it.extra && norm(it.nome) === norm(n))?.id).filter(Boolean);
+      const ids = (m[2] || '').split('+').flatMap(t => {
+        const [, nome, n] = t.trim().match(/^(.*?)(?:\s*[×x]\s*(\d+))?$/i);
+        const id = store.itens().find(it => it.extra && norm(it.nome) === norm(nome))?.id;
+        return id ? Array(+(n || 1)).fill(id) : [];
+      });
       if (ids.length) ocx[m[1]] = ids;
     }
-    for (const it of store.itens()) if (it.extra && !v[it.id]) { const q = oc.filter(o => ocx[o]?.includes(it.id)).length; if (q) v[it.id] = { q, p: it.preco ?? 0 }; }
+    for (const it of store.itens()) if (it.extra && !v[it.id]) { const q = oc.reduce((k, o) => k + contaX(ocx[o], it.id), 0); if (q) v[it.id] = { q, p: it.preco ?? 0 }; }
     if (Object.keys(v).length || oc.length) { const reg = { v }; if (oc.length) reg.oc = oc; if (Object.keys(ocx).length) reg.ocx = ocx; store.salvarDia(d, reg, true); n++; }
   }
   store.persist(); return n;
@@ -574,10 +587,10 @@ $('#oclist').onclick = e => {
   const [o] = cur.oc.splice(+b.dataset.i, 1), ids = cur.ocx[o] || []; delete cur.ocx[o]; if (ocSel === o) ocSel = null;
   recalcExtras(ids); renderLancar(); mudou();
 };
-$('#ocdet').onchange = e => {
-  const id = e.target.dataset.x; if (!id || ocSel == null) return;
-  const l = cur.ocx[ocSel] ||= [];
-  if (e.target.checked) l.push(id); else l.splice(l.indexOf(id), 1);
+$('#ocdet').onclick = e => {
+  const b = e.target.closest('button[data-x]'); if (!b || ocSel == null) return;
+  const id = b.dataset.x, l = cur.ocx[ocSel] ||= [];
+  if (+b.dataset.d > 0) l.push(id); else if (l.includes(id)) l.splice(l.indexOf(id), 1);
   if (!l.length) delete cur.ocx[ocSel];
   recalcExtras([id]); renderLancar(); mudou();
 };
@@ -633,6 +646,7 @@ function autoteste() {
     linha(iv, { t: '5,5' }) === 5.5, num('1.234,56') === 1234.56, num('12.5') === 12.5,
     parseData('03/02/2026') === '2026-02-03', parseData('2026-12-11') === '2026-12-11', parseData('32/01/2026') === null, parseData('TOTAL') === null,
     parseCSV('a;"b;c"\r\n1;2', ';')[0][1] === 'b;c' && parseCSV('a;"b;c"\r\n1;2', ';')[1][1] === '2',
+    ocTxt({ ocx: { 1: ['a', 'a', 'b'] } }, '1') === '1 (a ×2 + b)' && contaX(['a', 'a', 'b'], 'a') === 2,
     (() => { // v1 com Gorja usada e Biscate sem uso
       const db = { dias: { '2026-12-01': { v: { inst: { q: 1, p: 40 }, gorja: { t: 5 } }, rec: 10 } }, itens: [{ id: 'inst', nome: 'Instalação', tipo: 'qtd', preco: 40, ativo: true }, { id: 'div11', tipo: 'qtd', ativo: true }, { id: 'gorja', tipo: 'valor', ativo: true }, { id: 'biscate', tipo: 'valor', ativo: true }] };
       migrarV2(db);
