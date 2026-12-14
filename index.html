@@ -42,6 +42,12 @@ label>input,label>select{margin-top:4px}
 .oclist{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
 .occ{display:inline-flex;align-items:center;gap:2px;background:var(--card2);border:1px solid var(--line);border-radius:999px;padding:0 2px 0 12px;font-weight:700;font-variant-numeric:tabular-nums}
 .occ button{width:36px;height:36px;font-size:18px;color:var(--mut)}
+.occ .ocn{width:auto;height:36px;font:inherit;font-weight:700;color:var(--tx);padding:0 4px}
+.occ .ocn small{color:var(--ac);font-size:12px;margin-left:4px}
+.occ.sel{border-color:var(--ac)}
+.ocdet{margin-top:8px;padding:10px 12px;border-radius:10px;background:var(--card2)}
+.ocdet>small{color:var(--mut)}
+.ocdet .chk span{color:var(--mut)}
 .ocres{display:grid;gap:6px;margin-top:8px}
 .ocres button{text-align:left;background:var(--card);border-radius:10px;padding:12px;min-height:48px}
 .nm b{display:block;font-size:17px}
@@ -122,6 +128,7 @@ tfoot td{font-weight:800;border-bottom:0}
       <div class="nm"><b>Ocorrências</b><small id="ocinfo"></small></div>
       <div class="ocadd"><input id="ocin" inputmode="numeric" enterkeyhint="done" placeholder="Nº da ocorrência" aria-label="Número da ocorrência"><button id="ocbtn" class="chip">Adicionar</button></div>
       <div id="oclist" class="oclist"></div>
+      <div id="ocdet" class="ocdet" hidden></div>
     </div>
     <button id="irhoje" class="chip" hidden>Voltar para hoje</button>
   </section>
@@ -192,10 +199,11 @@ tfoot td{font-weight:800;border-bottom:0}
 /* ========== DADOS ==========
    Todo acesso aos dados passa por "store". Para usar um banco remoto no futuro,
    basta reescrever estes métodos (mesmas entradas/saídas).
-   Dia salvo: { v: { idItem: {q, p, t?} | {t} }, oc?: ['nº ocorrência', ...] }
+   Dia salvo: { v: { idItem: {q, p, t?} | {t} }, oc?: ['nº ocorrência', ...], ocx?: { 'nº': [idItemExtra, ...] } }
+   Item com extra:true (ex.: Extensor Wi-Fi) é marcado dentro da ocorrência; a quantidade em v é a contagem dessas marcas.
      q = quantidade, p = preço unitário no momento do lançamento, t = valor manual (€). */
 const KEY = 'ganhos.v1';
-const PADRAO = { versao: 3, dias: {}, itens: [
+const PADRAO = { versao: 4, dias: {}, itens: [
   { id: 'inst42',    nome: 'Instalação Poste/CVP',                tipo: 'qtd', preco: 42.24, ativo: true },
   { id: 'inst',      nome: 'Instalação Interior/Parede',          tipo: 'qtd', preco: 38.24, ativo: true },
   { id: 'equip',     nome: 'Instalação de equipamento adicional', tipo: 'qtd', preco: 2.35,  ativo: true },
@@ -203,6 +211,7 @@ const PADRAO = { versao: 3, dias: {}, itens: [
   { id: 'avaria',    nome: 'Avaria/Particip',                     tipo: 'qtd', preco: 15.62, ativo: true, livre: true },
   { id: 'div15',     nome: 'Diversos 15€',                        tipo: 'qtd', preco: 15,    ativo: true },
   { id: 'lacete',    nome: 'Lacete da fibra',                     tipo: 'qtd', preco: 0.12,  ativo: true, livre: true, un: 'm' },
+  { id: 'wifi',      nome: 'Extensor Wi-Fi',                      tipo: 'qtd', preco: 9,     ativo: true, extra: true },
   { id: 'incentivo', nome: 'Incentivo',       tipo: 'valor', ativo: true },
 ]};
 // 2026-12-13: instalação dividida em Post/CVP (42 €) e Interior/Parede (39 €); saem Diversos 11€, Gorja, Biscate e Recebido.
@@ -226,9 +235,17 @@ function migrarV3(db) {
   db.itens.splice(db.itens.findIndex(i => i.id === 'inst') + 1, 0, ...novos.filter(n => !db.itens.some(i => i.id === n.id)));
   db.versao = 3;
 }
+// 2026-12-14: extras marcados dentro da ocorrência; primeiro é o Extensor Wi-Fi (9 €).
+function migrarV4(db) {
+  if (!db.itens.some(i => i.id === 'wifi')) {
+    const k = db.itens.findIndex(i => i.id === 'incentivo');
+    db.itens.splice(k < 0 ? db.itens.length : k, 0, { id: 'wifi', nome: 'Extensor Wi-Fi', tipo: 'qtd', preco: 9, ativo: true, extra: true });
+  }
+  db.versao = 4;
+}
 const store = {
   db: null,
-  load() { try { this.db = JSON.parse(localStorage.getItem(KEY)); } catch {} if (!this.db?.itens) this.db = structuredClone(PADRAO); const v = this.db.versao || 1; if (v < 2) migrarV2(this.db); if (v < 3) { migrarV3(this.db); this.persist(); } },
+  load() { try { this.db = JSON.parse(localStorage.getItem(KEY)); } catch {} if (!this.db?.itens) this.db = structuredClone(PADRAO); const v = this.db.versao || 1; if (v < 2) migrarV2(this.db); if (v < 3) migrarV3(this.db); if (v < 4) { migrarV4(this.db); this.persist(); } },
   persist() { localStorage.setItem(KEY, JSON.stringify(this.db)); },
   itens() { return this.db.itens; },
   salvarItens(it) { this.db.itens = it; this.persist(); },
@@ -272,7 +289,7 @@ const totalDia = reg => reg ? r2(store.itens().reduce((s, it) => s + linha(it, r
 
 /* ========== LANÇAR ========== */
 let cur, dirty = false;
-function abrirDia(d) { const reg = store.dia(d); cur = { data: d, v: structuredClone(reg?.v || {}), oc: [...(reg?.oc || [])] }; dirty = false; renderLancar(); }
+function abrirDia(d) { const reg = store.dia(d); cur = { data: d, v: structuredClone(reg?.v || {}), oc: [...(reg?.oc || [])], ocx: structuredClone(reg?.ocx || {}) }; ocSel = null; dirty = false; renderLancar(); }
 function trocarDia(d) { if (dirty && !confirm('Há alterações não salvas neste dia. Descartar?')) return false; abrirDia(d); return true; }
 function mudou() { dirty = true; atualizarTotal(); }
 
@@ -285,7 +302,7 @@ function renderLancar() {
   $('#irhoje').hidden = ehHoje;
   $('#dinput').value = cur.data;
   const box = $('#itens'); box.innerHTML = '';
-  for (const it of store.itens()) if (it.ativo || cur.v[it.id]) box.append(it.tipo === 'valor' ? rowValor(it) : rowQtd(it));
+  for (const it of store.itens()) if (!it.extra && (it.ativo || cur.v[it.id])) box.append(it.tipo === 'valor' ? rowValor(it) : rowQtd(it));
   $('#ocin').value = ''; renderOc();
   atualizarTotal();
 }
@@ -350,9 +367,26 @@ function atualizarTotal() {
   $('#salvar').textContent = dirty ? 'Salvar dia •' : 'Salvar dia';
 }
 
+let ocSel = null; // ocorrência aberta para marcar extras
+const extrasDe = o => store.itens().filter(it => it.extra && (it.ativo || cur.ocx[o]?.includes(it.id)));
 function renderOc() {
-  $('#ocinfo').textContent = cur.oc.length ? `${cur.oc.length} neste dia` : 'nenhuma neste dia';
-  $('#oclist').innerHTML = cur.oc.map((o, i) => `<span class="occ">${esc(o)}<button data-i="${i}" aria-label="Remover ocorrência ${esc(o)}">×</button></span>`).join('');
+  const temExtras = store.itens().some(it => it.extra && it.ativo);
+  $('#ocinfo').textContent = !cur.oc.length ? 'nenhuma neste dia' : `${cur.oc.length} neste dia` + (temExtras ? ' · toque no número para extras' : '');
+  $('#oclist').innerHTML = cur.oc.map((o, i) => {
+    const val = (cur.ocx[o] || []).reduce((s, id) => s + (cur.v[id]?.p ?? store.itens().find(it => it.id === id)?.preco ?? 0), 0);
+    return `<span class="occ${o === ocSel ? ' sel' : ''}"><button class="ocn" data-o="${i}" aria-expanded="${o === ocSel}">${esc(o)}${val ? `<small>+${fmtN(val)} €</small>` : ''}</button><button data-i="${i}" aria-label="Remover ocorrência ${esc(o)}">×</button></span>`;
+  }).join('');
+  const ex = ocSel != null ? extrasDe(ocSel) : [];
+  $('#ocdet').hidden = !ex.length;
+  $('#ocdet').innerHTML = `<small>Extras da ocorrência ${esc(ocSel ?? '')}</small>` + ex.map(it =>
+    `<label class="chk"><input type="checkbox" data-x="${it.id}" ${cur.ocx[ocSel]?.includes(it.id) ? 'checked' : ''}> ${esc(it.nome)} <span>+${eur(it.preco)}</span></label>`).join('');
+}
+// quantidade dos itens extra = nº de ocorrências marcadas
+function recalcExtras() {
+  for (const it of store.itens()) if (it.extra) {
+    const q = cur.oc.filter(o => cur.ocx[o]?.includes(it.id)).length;
+    if (q) (cur.v[it.id] ||= { p: it.preco ?? 0 }).q = q; else delete cur.v[it.id];
+  }
 }
 function addOc() {
   const o = $('#ocin').value.trim(); $('#ocin').value = '';
@@ -366,12 +400,16 @@ function salvar() {
   addOc(); // número digitado e não adicionado também entra
   const v = {};
   for (const [id, e] of Object.entries(cur.v)) if ((e.q || 0) > 0 || (e.t != null && num(e.t) !== 0)) v[id] = e;
-  const reg = { v }; if (cur.oc.length) reg.oc = [...cur.oc];
+  const reg = { v }; if (cur.oc.length) reg.oc = [...cur.oc]; if (Object.keys(cur.ocx).length) reg.ocx = structuredClone(cur.ocx);
   store.salvarDia(cur.data, Object.keys(v).length || cur.oc.length ? reg : null);
   cur.v = structuredClone(v); dirty = false; atualizarTotal(); toast('Dia salvo ✓');
 }
 
 /* ========== RELATÓRIOS ========== */
+// "100200 (Extensor Wi-Fi)": mesmo texto na tabela, na busca e no CSV (a importação lê de volta)
+const nomeItem = id => store.itens().find(i => i.id === id)?.nome || id;
+const ocTxt = (reg, o) => o + (reg?.ocx?.[o]?.length ? ` (${reg.ocx[o].map(nomeItem).join(' + ')})` : '');
+const ocsTxt = reg => (reg.oc || []).map(o => ocTxt(reg, o)).join(', ');
 let modo = 'mes';
 function periodo() {
   if (modo === 'mes') { const m = $('#mes').value || hoje().slice(0, 7); const [y, mm] = m.split('-').map(Number); return [m + '-01', iso(new Date(y, mm, 0))]; }
@@ -386,7 +424,7 @@ function resumo(de, ate) {
     for (const c of cat) { const e = reg.v?.[c.it.id]; if (c.it.tipo === 'qtd') c.q += e?.q || 0; c.v += linha(c.it, e); }
     tot += totalDia(reg);
   }
-  return { dias, cat: cat.filter(c => c.it.ativo || c.v || c.q), tot: r2(tot) };
+  return { dias, cat: cat.filter(c => (c.it.ativo && !c.it.extra) || c.v || c.q), tot: r2(tot) };
 }
 function renderRel() {
   const [de, ate] = periodo(), R = resumo(de, ate);
@@ -403,7 +441,7 @@ function renderRel() {
     R.dias.map(([d, reg]) => `<tr data-d="${d}"><td>${d.slice(8)}/${d.slice(5, 7)} ${dow.format(toDate(d)).replace('.', '')}</td>${cols.map((it, i) => {
       const e = reg.v?.[it.id], x = it.tipo === 'qtd' ? (e?.q || 0) : linha(it, e); soma[i] += x;
       return `<td>${x ? (it.tipo === 'qtd' ? x : fmtN(x)) : '·'}</td>`;
-    }).join('')}<td><b>${fmtN(totalDia(reg))}</b></td><td>${esc((reg.oc || []).join(', ')) || '·'}</td></tr>`).join('')
+    }).join('')}<td><b>${fmtN(totalDia(reg))}</b></td><td>${esc(ocsTxt(reg)) || '·'}</td></tr>`).join('')
   }</tbody><tfoot><tr><td>Total</td>${cols.map((it, i) => `<td>${it.tipo === 'qtd' ? soma[i] : fmtN(soma[i])}</td>`).join('')}<td>${fmtN(R.tot)}</td><td>${R.dias.reduce((n, [, r]) => n + (r.oc?.length || 0), 0)}</td></tr></tfoot>`;
 }
 function exportarCSV() {
@@ -415,7 +453,7 @@ function exportarCSV() {
   for (const [d, reg] of dias) {
     const r = [brData(d)];
     for (const it of itens) { const e = reg.v?.[it.id]; if (it.tipo === 'qtd') r.push(e?.q || 0); r.push(r2(linha(it, e))); }
-    r.push(totalDia(reg), (reg.oc || []).join(' '));
+    r.push(totalDia(reg), ocsTxt(reg));
     r.forEach((x, i) => { if (i && typeof x === 'number') soma[i] += x; }); rows.push(r);
   }
   rows.push(['TOTAL', ...soma.slice(1, -1), String(dias.reduce((n, [, r]) => n + (r.oc?.length || 0), 0))]);
@@ -467,8 +505,15 @@ function importarCSV(txt) {
         v[it.id] = e;
       } else { const t = iq >= 0 ? num(row[iq]) : 0; if (t) v[it.id] = { t }; }
     }
-    const oc = iOc >= 0 ? [...new Set(String(row[iOc] || '').split(/[\s,;]+/).filter(Boolean))] : [];
-    if (Object.keys(v).length || oc.length) { const reg = { v }; if (oc.length) reg.oc = oc; store.salvarDia(d, reg, true); n++; }
+    const oc = [], ocx = {}, cel = String(iOc >= 0 ? row[iOc] || '' : '').trim();
+    for (const tok of /[,(]/.test(cel) ? cel.split(/\s*[,;]\s*/) : cel.split(/\s+/)) { // formato antigo: só espaços
+      const m = tok.match(/^([^\s(]+)\s*(?:\((.*)\))?$/); if (!m || oc.includes(m[1])) continue;
+      oc.push(m[1]);
+      const ids = (m[2] || '').split('+').map(n => store.itens().find(it => it.extra && norm(it.nome) === norm(n))?.id).filter(Boolean);
+      if (ids.length) ocx[m[1]] = ids;
+    }
+    for (const it of store.itens()) if (it.extra && !v[it.id]) { const q = oc.filter(o => ocx[o]?.includes(it.id)).length; if (q) v[it.id] = { q, p: it.preco ?? 0 }; }
+    if (Object.keys(v).length || oc.length) { const reg = { v }; if (oc.length) reg.oc = oc; if (Object.keys(ocx).length) reg.ocx = ocx; store.salvarDia(d, reg, true); n++; }
   }
   store.persist(); return n;
 }
@@ -484,15 +529,17 @@ function renderCfg(lista) {
       <div class="grid2"><label>Tipo<select class="c-tipo" ${usados.has(it.id) ? 'disabled' : ''}><option value="qtd">Quantidade</option><option value="valor">Valor em €</option></select></label>
       <label class="c-pw">Preço / un (€)<input class="c-preco" inputmode="decimal" value="${fmtN(it.preco || 0)}"></label></div>
       <label class="chk c-lw"><input type="checkbox" class="c-livre" ${it.livre ? 'checked' : ''}> Permitir editar o valor no dia</label>
+      <label class="chk c-xw"><input type="checkbox" class="c-extra" ${it.extra ? 'checked' : ''}> Extra marcado dentro da ocorrência</label>
       <label class="chk"><input type="checkbox" class="c-ativo" ${it.ativo ? 'checked' : ''}> Mostrar no lançamento</label>`;
     const tipo = el.querySelector('.c-tipo');
-    const vis = () => { el.querySelector('.c-pw').style.visibility = el.querySelector('.c-lw').style.display = ''; if (it.tipo === 'valor') { el.querySelector('.c-pw').style.visibility = 'hidden'; el.querySelector('.c-lw').style.display = 'none'; } };
+    const vis = () => { const so = it.tipo === 'valor'; el.querySelector('.c-pw').style.visibility = so ? 'hidden' : ''; el.querySelector('.c-lw').style.display = el.querySelector('.c-xw').style.display = so ? 'none' : ''; };
     tipo.value = it.tipo;
     tipo.onchange = () => { it.tipo = tipo.value; vis(); };
     el.querySelector('.c-nome').oninput = ev => it.nome = ev.target.value;
     el.querySelector('.c-preco').oninput = ev => it.preco = r2(num(ev.target.value));
     el.querySelector('.c-livre').onchange = ev => it.livre = ev.target.checked;
     el.querySelector('.c-ativo').onchange = ev => it.ativo = ev.target.checked;
+    el.querySelector('.c-extra').onchange = ev => it.extra = ev.target.checked;
     vis(); box.append(el);
   });
 }
@@ -514,10 +561,23 @@ $('#dinput').onchange = e => { if (!e.target.value || !trocarDia(e.target.value)
 $('#salvar').onclick = salvar;
 $('#ocbtn').onclick = () => { addOc(); $('#ocin').focus(); };
 $('#ocin').onkeydown = e => { if (e.key === 'Enter') addOc(); };
-$('#oclist').onclick = e => { const b = e.target.closest('button[data-i]'); if (b) { cur.oc.splice(+b.dataset.i, 1); renderOc(); mudou(); } };
+$('#oclist').onclick = e => {
+  const abrir = e.target.closest('button[data-o]');
+  if (abrir) { const o = cur.oc[+abrir.dataset.o]; ocSel = ocSel === o ? null : o; return renderOc(); }
+  const b = e.target.closest('button[data-i]'); if (!b) return;
+  const [o] = cur.oc.splice(+b.dataset.i, 1); delete cur.ocx[o]; if (ocSel === o) ocSel = null;
+  recalcExtras(); renderOc(); mudou();
+};
+$('#ocdet').onchange = e => {
+  const id = e.target.dataset.x; if (!id || ocSel == null) return;
+  const l = cur.ocx[ocSel] ||= [];
+  if (e.target.checked) l.push(id); else l.splice(l.indexOf(id), 1);
+  if (!l.length) delete cur.ocx[ocSel];
+  recalcExtras(); renderOc(); mudou();
+};
 $('#ocbusca').oninput = e => {
   const t = e.target.value.trim(), r = t ? store.comOc(t) : [];
-  $('#ocres').innerHTML = !t ? '' : r.length ? r.map(([o, d]) => `<button data-d="${d}"><b>${esc(o)}</b> · ${brData(d)}</button>`).join('') : '<p class="vazio">Nenhuma ocorrência encontrada.</p>';
+  $('#ocres').innerHTML = !t ? '' : r.length ? r.map(([o, d]) => `<button data-d="${d}"><b>${esc(ocTxt(store.dia(d), o))}</b> · ${brData(d)}</button>`).join('') : '<p class="vazio">Nenhuma ocorrência encontrada.</p>';
 };
 $('#ocres').onclick = e => { const b = e.target.closest('button[data-d]'); if (b && trocarDia(b.dataset.d)) ver('lancar'); };
 
@@ -572,7 +632,9 @@ function autoteste() {
       migrarV2(db);
       const v2 = db.itens.map(i => i.id + (i.ativo ? '' : '-')).join() === 'inst42,inst,gorja-' && db.itens[1].preco === 39 && db.dias['2026-12-01'].v.inst.p === 40;
       migrarV3(db);
-      return v2 && db.itens.map(i => i.id).join() === 'inst42,inst,equip,ont,gorja' && db.itens[1].preco === 38.24 && db.dias['2026-12-01'].v.inst.p === 40;
+      const v3 = v2 && db.itens.map(i => i.id).join() === 'inst42,inst,equip,ont,gorja' && db.itens[1].preco === 38.24 && db.dias['2026-12-01'].v.inst.p === 40;
+      const d4 = { itens: [{ id: 'inst' }, { id: 'incentivo' }] }; migrarV4(d4);
+      return v3 && d4.itens.map(i => i.id).join() === 'inst,wifi,incentivo' && d4.itens[1].extra && d4.versao === 4;
     })(),
   ];
   const falhas = casos.map((ok, i) => ok ? null : i).filter(i => i !== null);
