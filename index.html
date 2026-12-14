@@ -203,10 +203,10 @@ tfoot td{font-weight:800;border-bottom:0}
    Item com extra:true (ex.: Extensor Wi-Fi) é marcado dentro da ocorrência; a quantidade em v é a contagem dessas marcas.
      q = quantidade, p = preço unitário no momento do lançamento, t = valor manual (€). */
 const KEY = 'ganhos.v1';
-const PADRAO = { versao: 4, dias: {}, itens: [
+const PADRAO = { versao: 5, dias: {}, itens: [
   { id: 'inst42',    nome: 'Instalação Poste/CVP',                tipo: 'qtd', preco: 42.24, ativo: true },
   { id: 'inst',      nome: 'Instalação Interior/Parede',          tipo: 'qtd', preco: 38.24, ativo: true },
-  { id: 'equip',     nome: 'Instalação de equipamento adicional', tipo: 'qtd', preco: 2.35,  ativo: true },
+  { id: 'equip',     nome: 'Instalação de equipamento adicional', tipo: 'qtd', preco: 2.35,  ativo: true, extra: true },
   { id: 'ont',       nome: 'Troca de ONT + HGW por FGW',          tipo: 'qtd', preco: 23.10, ativo: true },
   { id: 'avaria',    nome: 'Avaria/Particip',                     tipo: 'qtd', preco: 15.62, ativo: true, livre: true },
   { id: 'div15',     nome: 'Diversos 15€',                        tipo: 'qtd', preco: 15,    ativo: true },
@@ -243,9 +243,14 @@ function migrarV4(db) {
   }
   db.versao = 4;
 }
+// 2026-12-14: Equipamento adicional passa a ser extra da ocorrência (é por instalação, não serviço separado).
+function migrarV5(db) {
+  const e = db.itens.find(i => i.id === 'equip'); if (e) e.extra = true;
+  db.versao = 5;
+}
 const store = {
   db: null,
-  load() { try { this.db = JSON.parse(localStorage.getItem(KEY)); } catch {} if (!this.db?.itens) this.db = structuredClone(PADRAO); const v = this.db.versao || 1; if (v < 2) migrarV2(this.db); if (v < 3) migrarV3(this.db); if (v < 4) { migrarV4(this.db); this.persist(); } },
+  load() { try { this.db = JSON.parse(localStorage.getItem(KEY)); } catch {} if (!this.db?.itens) this.db = structuredClone(PADRAO); const v = this.db.versao || 1; if (v < 2) migrarV2(this.db); if (v < 3) migrarV3(this.db); if (v < 4) migrarV4(this.db); if (v < 5) { migrarV5(this.db); this.persist(); } },
   persist() { localStorage.setItem(KEY, JSON.stringify(this.db)); },
   itens() { return this.db.itens; },
   salvarItens(it) { this.db.itens = it; this.persist(); },
@@ -302,7 +307,8 @@ function renderLancar() {
   $('#irhoje').hidden = ehHoje;
   $('#dinput').value = cur.data;
   const box = $('#itens'); box.innerHTML = '';
-  for (const it of store.itens()) if (!it.extra && (it.ativo || cur.v[it.id])) box.append(it.tipo === 'valor' ? rowValor(it) : rowQtd(it));
+  const marcado = id => cur.oc.some(o => cur.ocx[o]?.includes(id));
+  for (const it of store.itens()) if (it.extra ? cur.v[it.id] && !marcado(it.id) : it.ativo || cur.v[it.id]) box.append(it.tipo === 'valor' ? rowValor(it) : rowQtd(it));
   $('#ocin').value = ''; renderOc();
   atualizarTotal();
 }
@@ -381,9 +387,9 @@ function renderOc() {
   $('#ocdet').innerHTML = `<small>Extras da ocorrência ${esc(ocSel ?? '')}</small>` + ex.map(it =>
     `<label class="chk"><input type="checkbox" data-x="${it.id}" ${cur.ocx[ocSel]?.includes(it.id) ? 'checked' : ''}> ${esc(it.nome)} <span>+${eur(it.preco)}</span></label>`).join('');
 }
-// quantidade dos itens extra = nº de ocorrências marcadas
-function recalcExtras() {
-  for (const it of store.itens()) if (it.extra) {
+// quantidade dos itens extra = nº de ocorrências marcadas; só mexe nos ids alterados para não apagar lançamento antigo sem marca
+function recalcExtras(ids) {
+  for (const it of store.itens()) if (it.extra && ids.includes(it.id)) {
     const q = cur.oc.filter(o => cur.ocx[o]?.includes(it.id)).length;
     if (q) (cur.v[it.id] ||= { p: it.preco ?? 0 }).q = q; else delete cur.v[it.id];
   }
@@ -565,15 +571,15 @@ $('#oclist').onclick = e => {
   const abrir = e.target.closest('button[data-o]');
   if (abrir) { const o = cur.oc[+abrir.dataset.o]; ocSel = ocSel === o ? null : o; return renderOc(); }
   const b = e.target.closest('button[data-i]'); if (!b) return;
-  const [o] = cur.oc.splice(+b.dataset.i, 1); delete cur.ocx[o]; if (ocSel === o) ocSel = null;
-  recalcExtras(); renderOc(); mudou();
+  const [o] = cur.oc.splice(+b.dataset.i, 1), ids = cur.ocx[o] || []; delete cur.ocx[o]; if (ocSel === o) ocSel = null;
+  recalcExtras(ids); renderLancar(); mudou();
 };
 $('#ocdet').onchange = e => {
   const id = e.target.dataset.x; if (!id || ocSel == null) return;
   const l = cur.ocx[ocSel] ||= [];
   if (e.target.checked) l.push(id); else l.splice(l.indexOf(id), 1);
   if (!l.length) delete cur.ocx[ocSel];
-  recalcExtras(); renderOc(); mudou();
+  recalcExtras([id]); renderLancar(); mudou();
 };
 $('#ocbusca').oninput = e => {
   const t = e.target.value.trim(), r = t ? store.comOc(t) : [];
@@ -634,7 +640,9 @@ function autoteste() {
       migrarV3(db);
       const v3 = v2 && db.itens.map(i => i.id).join() === 'inst42,inst,equip,ont,gorja' && db.itens[1].preco === 38.24 && db.dias['2026-12-01'].v.inst.p === 40;
       const d4 = { itens: [{ id: 'inst' }, { id: 'incentivo' }] }; migrarV4(d4);
-      return v3 && d4.itens.map(i => i.id).join() === 'inst,wifi,incentivo' && d4.itens[1].extra && d4.versao === 4;
+      return v3 && d4.itens.map(i => i.id).join() === 'inst,wifi,incentivo' && d4.itens[1].extra && d4.versao === 4 && (migrarV5(d4), d4.versao === 5);
+    })(),
+    (() => { const d = { itens: [{ id: 'equip' }, { id: 'ont' }] }; migrarV5(d); return d.itens[0].extra === true && !d.itens[1].extra;
     })(),
   ];
   const falhas = casos.map((ok, i) => ok ? null : i).filter(i => i !== null);
