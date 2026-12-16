@@ -424,8 +424,12 @@ function rowValor(it) {
   pintar(); return el;
 }
 
+// Atividades do dia: instalações + cada unidade dos serviços com − + (extras e metros não contam; "Outro" só registra nº).
+const atividades = reg => Object.entries(reg.v || {}).reduce((n, [id, e]) => { const it = itemDe(id); return n + (it?.tipo === 'qtd' && !it.extra && !it.un ? e.q || 0 : 0); }, 0);
+function infoOc() { const n = atividades(cur); $('#ocinfo').textContent = n ? `${n} ${n > 1 ? 'atividades' : 'atividade'} neste dia` + (cur.oc.length ? ' · toque na ocorrência para editar' : '') : 'nº, tipo e extras, depois Adicionar'; }
 function atualizarTotal() {
   $('#tdia').textContent = eur(totalDia(cur));
+  infoOc();
   $('#salvar').classList.toggle('dirty', dirty);
   $('#salvar').textContent = dirty ? 'Salvar dia •' : 'Salvar dia';
 }
@@ -453,7 +457,7 @@ function renderOc() {
     : `<div class="ctl sm"><button data-x="${it.id}" data-d="-1" aria-label="Menos ${esc(it.nome)}">−</button><b>${contaX(form.x, it.id)}</b><button class="p" data-x="${it.id}" data-d="1" aria-label="Mais ${esc(it.nome)}">+</button></div>`}</div>`).join('');
   pintarBtn();
   $('#occancel').hidden = ocEdit == null;
-  $('#ocinfo').textContent = cur.oc.length ? `${cur.oc.length} neste dia · toque para editar` : 'nº, tipo e extras, depois Adicionar';
+  infoOc();
   $('#oclist').innerHTML = cur.oc.map((o, i) => {
     const t = cur.oct[o], x = cur.ocx[o] || {}, v = valorOc(t, x);
     return `<div class="occard${o === ocEdit ? ' ed' : ''}"><button class="oce" data-i="${i}"><span><b>${esc(o)}</b> · ${t ? esc(curto(nomeItem(t))) : 'Outro'}</span>${Object.keys(x).length ? `<small>+ ${esc(extrasTxt(x))}</small>` : ''}${v ? `<span class="v">${eur(v)}</span>` : ''}</button><button class="del" data-del="${i}" aria-label="Remover ocorrência ${esc(o)}">×</button></div>`;
