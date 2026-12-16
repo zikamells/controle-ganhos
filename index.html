@@ -181,6 +181,9 @@ tfoot td{font-weight:800;border-bottom:0}
   <!-- CONFIG -->
   <section id="v-cfg" hidden>
     <h2>Configurações</h2>
+    <h3>Nuvem</h3>
+    <p class="nota" id="nv-st">Carregando a nuvem… (precisa de internet)</p>
+    <div class="btns"><button id="nv-in" class="btn pri" hidden>Entrar com Google</button><button id="nv-out" class="btn" hidden>Sair da nuvem</button></div>
     <h3>Itens e valores</h3>
     <div id="cfg-itens"></div>
     <button id="cfg-add" class="btn">+ Adicionar item</button>
@@ -306,7 +309,8 @@ const store = {
     for (let i = Math.max(v + 1, 2); i < m.length; i++) m[i](this.db);
     return v < m.length - 1;
   },
-  persist() { localStorage.setItem(KEY, JSON.stringify(this.db)); },
+  onPersist: null, // nuvem.js liga aqui a sincronização
+  persist() { localStorage.setItem(KEY, JSON.stringify(this.db)); this.onPersist?.(); },
   itens() { return this.db.itens; },
   salvarItens(it) { this.db.itens = it; this.persist(); },
   dia(d) { return this.db.dias[d] || null; },
@@ -786,7 +790,10 @@ store.load();
 navigator.storage?.persist?.();
 $('#mes').value = hoje().slice(0, 7); $('#de').value = hoje().slice(0, 8) + '01'; $('#ate').value = hoje();
 abrirDia(hoje()); ver('lancar');
+// Outro aparelho mudou algo: redesenha, sem descartar o que está sendo digitado.
+addEventListener('nuvem', () => { if (!dirty) abrirDia(cur.data); if (!$('#v-rel').hidden) renderRel(); });
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js');
 </script>
+<script type="module" src="nuvem.js"></script>
 </body>
 </html>
