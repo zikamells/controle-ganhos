@@ -38,7 +38,7 @@ label>input,label>select{margin-top:4px}
 .item.on{border-color:rgba(46,229,157,.5)}
 .item.oc{display:block}
 .ocform{display:grid;gap:8px;margin-top:8px}
-.tipos{display:flex;flex-wrap:wrap;gap:6px}
+.tipos{display:grid;grid-template-columns:1fr 1fr;gap:6px}
 .tipos button{flex:1 1 auto;min-height:52px;padding:6px 12px;border-radius:10px;background:var(--card2);border:1px solid var(--line);font-weight:700;line-height:1.15}
 .tipos button small{display:block;color:var(--mut);font-weight:500;font-size:12px}
 .tipos button[aria-pressed=true]{background:var(--ac);color:#04140c;border-color:var(--ac)}
@@ -219,17 +219,29 @@ tfoot td{font-weight:800;border-bottom:0}
    a quantidade em v é a contagem nas ocorrências do dia.
      q = quantidade, p = preço unitário no momento do lançamento, t = valor manual (€). */
 const KEY = 'ganhos.v1';
-const PADRAO = { versao: 7, dias: {}, itens: [
-  { id: 'inst42',    nome: 'Instalação Poste/CVP',                tipo: 'qtd', preco: 42.24, ativo: true, ocTipo: true },
-  { id: 'inst',      nome: 'Instalação Interior/Parede',          tipo: 'qtd', preco: 38.24, ativo: true, ocTipo: true },
-  { id: 'equip',     nome: 'Instalação de equipamento adicional', tipo: 'qtd', preco: 2.35,  ativo: true, extra: true },
-  { id: 'ont',       nome: 'Troca de ONT + HGW por FGW',          tipo: 'qtd', preco: 23.10, ativo: true },
-  { id: 'avaria',    nome: 'Avaria/Particip',                     tipo: 'qtd', preco: 15.62, ativo: true, livre: true },
-  { id: 'div15',     nome: 'Diversos 15€',                        tipo: 'qtd', preco: 15,    ativo: true },
-  { id: 'lacete',    nome: 'Lacete da fibra',                     tipo: 'qtd', preco: 0.12,  ativo: true, extra: true, un: 'm' },
-  { id: 'wifi',      nome: 'Extensor Wi-Fi',                      tipo: 'qtd', preco: 9,     ativo: true, extra: true },
-  { id: 'incentivo', nome: 'Incentivo',       tipo: 'valor', ativo: true },
-]};
+// Tabela de Remuneração por Viatura, coluna "Com carro próprio" (recebida em 2026-12-16).
+// Os ids antigos ficam iguais para não perder lançamentos (div15 = antigo "Diversos 15€").
+const q = (id, cod, nome, preco, mais = {}) => ({ id, cod, nome, tipo: 'qtd', preco, ativo: true, ...mais });
+const TABELA = [
+  q('inst42',   'CL0104', 'Instalação MEO Poste/CVP',                 42.24, { ocTipo: true }),
+  q('inst',     'CL0103', 'Instalação MEO Interior/Parede',           38.24, { ocTipo: true }),
+  q('i1pp',     'CL0102', 'Instalação 1P Poste/CVP',                  17.72, { ocTipo: true }),
+  q('i1pi',     'CL0101', 'Instalação 1P Interior/Parede',            15.02, { ocTipo: true }),
+  q('dth',      'CL0107', 'Instalação DTH',                           12.52, { ocTipo: true }),
+  q('alarme',   'CL0110', 'Instalação Alarmes MEO',                   30.00, { ocTipo: true }),
+  q('equip',    'CL0109', 'Instalação de equipamento adicional',       2.35, { extra: true }),
+  q('lacete',   'CL0106', 'Lacete da fibra',                           0.12, { extra: true, un: 'm' }),
+  q('lacetecu', 'CL0105', 'Lacete do cobre',                           0.12, { extra: true, un: 'm' }),
+  q('antena',   'CL0108', 'Antena DTH',                               15.02, { extra: true }),
+  q('wifi',     'CL0111', 'Extensor Wi-Fi (Wi-Fi Premium)',           10.12, { extra: true }),
+  q('ont',      'CL0204', 'Troca de ONT + HGW por FGW',               23.10),
+  q('avaria',   'CL0701', 'Avaria/Particip',                          15.62, { livre: true }),
+  q('div15',    'CL0203', 'Alteração/Reposição de Instalação',        23.10),
+  q('subst',    'CL0202', 'Instalação/Substituição de Equipamentos',  12.94),
+  q('cpe',      'CL0401', 'Instalar CPE Empresarial',                 17.53),
+  { id: 'incentivo', nome: 'Incentivo', tipo: 'valor', ativo: true },
+];
+const PADRAO = { versao: 8, dias: {}, itens: structuredClone(TABELA) };
 // 2026-12-13: instalação dividida em Post/CVP (42 €) e Interior/Parede (39 €); saem Diversos 11€, Gorja, Biscate e Recebido.
 // Itens sem lançamentos somem; com lançamentos ficam escondidos para não mudar totais antigos.
 function migrarV2(db) {
@@ -276,11 +288,21 @@ function migrarV7(db) {
   const l = db.itens.find(i => i.id === 'lacete'); if (l) l.extra = true;
   db.versao = 7;
 }
+// 2026-12-16: aplica a TABELA (nomes, códigos, preços, itens novos) mantendo "Mostrar" de cada item e itens criados pelo usuário.
+// Os dias já salvos passam a usar o preço da tabela (pedido do usuário); valor digitado à mão (t) continua.
+function migrarV8(db) {
+  const velho = Object.fromEntries(db.itens.map(i => [i.id, i]));
+  db.itens = [...TABELA.map(t => ({ ...velho[t.id], ...structuredClone(t), ativo: velho[t.id]?.ativo ?? true })),
+    ...db.itens.filter(i => !TABELA.some(t => t.id === i.id))];
+  const preco = Object.fromEntries(db.itens.filter(i => i.tipo === 'qtd').map(i => [i.id, i.preco]));
+  for (const r of Object.values(db.dias)) for (const [id, e] of Object.entries(r.v || {})) if (e.q != null && preco[id] != null) e.p = preco[id];
+  db.versao = 8;
+}
 const store = {
   db: null,
   load() { try { this.db = JSON.parse(localStorage.getItem(KEY)); } catch {} if (!this.db?.itens) this.db = structuredClone(PADRAO); if (this.migrar()) this.persist(); },
   migrar() { // aplica as migrações que faltam; true se mudou algo
-    const v = this.db.versao || 1, m = [, , migrarV2, migrarV3, migrarV4, migrarV5, migrarV6, migrarV7];
+    const v = this.db.versao || 1, m = [, , migrarV2, migrarV3, migrarV4, migrarV5, migrarV6, migrarV7, migrarV8];
     for (let i = Math.max(v + 1, 2); i < m.length; i++) m[i](this.db);
     return v < m.length - 1;
   },
@@ -359,7 +381,7 @@ function rowQtd(it) {
     const x = e(), v = linha(it, x);
     if (document.activeElement !== q) q.value = x?.q || 0;
     el.classList.toggle('on', !!x);
-    el.querySelector('.pu').textContent = `${eur(x?.p ?? it.preco ?? 0)} / ${it.un || 'un'}`;
+    el.querySelector('.pu').textContent = `${it.cod ? it.cod + ' · ' : ''}${eur(x?.p ?? it.preco ?? 0)} / ${it.un || 'un'}`;
     if (tot) {
       if (document.activeElement !== tot) tot.value = v ? fmtN(v) : '';
       tot.classList.toggle('man', x?.t != null);
@@ -718,6 +740,12 @@ function autoteste() {
     ocTxt({ ocx: { 1: { a: 2, b: 1 } } }, '1') === '1 (a ×2 + b)' && contaX({ a: 2 }, 'a') === 2 && contaX(undefined, 'a') === 0,
     ocTxt({ oct: { 1: 'zz' }, ocx: { 1: { a: 1 } } }, '1') === '1 - zz (a)' && ocTxt({}, '9') === '9',
     (() => { const d = { dias: { x: { ocx: { 7: ['equip', 'equip', 'wifi'] } } }, itens: [{ id: 'lacete' }] }; migrarV7(d); return JSON.stringify(d.dias.x.ocx[7]) === '{"equip":2,"wifi":1}' && d.itens[0].extra && d.versao === 7; })(),
+    (() => { // v8: renomeia/reprecifica, mantém Mostrar e item próprio, corrige preço dos dias salvos, mantém valor manual
+      const d = { dias: { x: { v: { div15: { q: 2, p: 15 }, wifi: { q: 1, p: 9 }, avaria: { q: 3, p: 15.62, t: 22 } } } }, itens: [{ id: 'div15', nome: 'Diversos 15€', tipo: 'qtd', preco: 15, ativo: false }, { id: 'meu', nome: 'Meu', tipo: 'qtd', preco: 1, ativo: true }] };
+      migrarV8(d); const it = id => d.itens.find(i => i.id === id), v = d.dias.x.v;
+      return it('div15').nome.startsWith('Alteração') && it('div15').preco === 23.1 && !it('div15').ativo && d.itens.at(-1).id === 'meu'
+        && v.div15.p === 23.1 && v.wifi.p === 10.12 && v.avaria.t === 22 && it('i1pp').ocTipo && it('lacetecu').un === 'm' && d.versao === 8;
+    })(),
     (() => { // v1 com Gorja usada e Biscate sem uso
       const db = { dias: { '2026-12-01': { v: { inst: { q: 1, p: 40 }, gorja: { t: 5 } }, rec: 10 } }, itens: [{ id: 'inst', nome: 'Instalação', tipo: 'qtd', preco: 40, ativo: true }, { id: 'div11', tipo: 'qtd', ativo: true }, { id: 'gorja', tipo: 'valor', ativo: true }, { id: 'biscate', tipo: 'valor', ativo: true }] };
       migrarV2(db);
