@@ -25,6 +25,7 @@ label>input,label>select{margin-top:4px}
 .btn{min-height:52px;padding:0 18px;border-radius:var(--r);background:var(--card2);border:1px solid var(--line);font-weight:700;width:100%}
 .btn.pri{background:var(--ac);color:#04140c;border:0}
 .btns{display:grid;gap:8px;margin-top:12px}
+.mover{display:flex;align-items:center;gap:8px;margin-top:10px;width:max-content}.mover input{background:transparent;color:var(--tx);border:0;font:inherit}
 .chip{min-height:40px;padding:0 14px;border-radius:999px;background:var(--card2);border:1px solid var(--line);font-weight:600;font-size:14px}
 
 /* Lançar */
@@ -146,6 +147,7 @@ tfoot td{font-weight:800;border-bottom:0}
     </div>
     <div id="itens"></div>
     <button id="irhoje" class="chip" hidden>Voltar para hoje</button>
+    <label id="mover" class="chip mover" hidden>Mover este dia para <input type="date" id="moverdt" aria-label="Nova data"></label>
   </section>
 
   <!-- RELATÓRIOS -->
@@ -358,6 +360,7 @@ function renderLancar() {
   $('#dsub').textContent = sem[0].toUpperCase() + sem.slice(1) + (ehHoje ? ' · Hoje' : '');
   $('#dsub').className = ehHoje ? 'hoje' : '';
   $('#irhoje').hidden = ehHoje;
+  $('#mover').hidden = !store.dia(cur.data); $('#moverdt').value = '';
   $('#dinput').value = cur.data;
   const box = $('#itens'); box.innerHTML = '';
   // itens da ocorrência só aparecem aqui se foram lançados do jeito antigo (− +) e não estão em nenhuma ocorrência
@@ -653,6 +656,16 @@ document.querySelectorAll('.tabs button').forEach(b => b.onclick = () => ver(b.d
 $('#prev').onclick = () => trocarDia(addDays(cur.data, -1));
 $('#next').onclick = () => trocarDia(addDays(cur.data, 1));
 $('#irhoje').onclick = () => trocarDia(hoje());
+// Lançou no dia errado: passa o dia salvo inteiro (serviços, ocorrências, valores) para outra data.
+$('#moverdt').onchange = e => {
+  const de = cur.data, para = e.target.value; e.target.value = '';
+  if (!para || para === de) return;
+  if (dirty) return toast('Salve o dia antes de mover');
+  if (store.dia(para)) return toast(`${brData(para)} já tem lançamentos`);
+  if (!confirm(`Mover tudo de ${brData(de)} para ${brData(para)}?`)) return;
+  store.salvarDia(para, store.dia(de), true); store.salvarDia(de, null);
+  abrirDia(para); toast(`Movido para ${brData(para)} ✓`);
+};
 $('#dinput').onclick = e => { try { e.target.showPicker(); } catch {} };
 $('#dinput').onchange = e => { if (!e.target.value || !trocarDia(e.target.value)) e.target.value = cur.data; };
 $('#salvar').onclick = salvar;
