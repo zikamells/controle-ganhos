@@ -47,8 +47,6 @@ label>input,label>select{margin-top:4px}
 .ocext{padding:2px 12px;border-radius:10px;background:var(--card2)}
 .ocacts{display:grid;grid-template-columns:1fr auto;gap:8px}
 .occards{display:grid;gap:6px;margin-top:10px}
-.imp{margin:4px 0 10px}.imp summary{color:var(--mu);font-size:14px;padding:6px 0}.imp textarea{font:inherit;font-size:14px;color:var(--tx);background:var(--card2);border:1px solid var(--line);border-radius:10px;padding:10px;width:100%;margin-bottom:8px}
-.fila{display:grid;gap:6px;margin-bottom:10px}.fila:empty{display:none}.fila button{text-align:left;padding:10px 12px;border-radius:10px;border:1px dashed var(--ac);background:transparent;color:var(--tx)}.fila small{color:var(--mu)}
 .occard{display:grid;grid-template-columns:1fr auto;align-items:center;background:var(--card2);border:1px solid var(--line);border-radius:12px}
 .occard.ed{border-color:var(--ac2)}
 .occard .oce{text-align:left;padding:10px 12px;display:grid;gap:2px}
@@ -139,11 +137,6 @@ tfoot td{font-weight:800;border-bottom:0}
     </div>
     <div class="item oc">
       <div class="nm"><b>Ocorrências</b><small id="ocinfo"></small></div>
-      <details class="imp"><summary>Importar do app de serviço</summary>
-        <textarea id="imptxt" rows="4" placeholder="Cole aqui o texto da lista de concluídas (Google Lens → Copiar texto)"></textarea>
-        <button id="impbtn" class="btn">Ler tarefas</button>
-      </details>
-      <div id="ocfila" class="fila"></div>
       <div class="ocform">
         <input id="ocin" inputmode="numeric" enterkeyhint="done" placeholder="Nº da ocorrência" aria-label="Número da ocorrência">
         <div id="octipos" class="tipos" role="group" aria-label="Tipo de serviço"></div>
@@ -356,7 +349,7 @@ const totalDia = reg => reg ? r2(store.itens().reduce((s, it) => s + linha(it, r
 
 /* ========== LANÇAR ========== */
 let cur, dirty = false;
-function abrirDia(d) { if (cur && cur.data !== d) fila = []; const reg = store.dia(d); cur = { data: d, v: structuredClone(reg?.v || {}), oc: [...(reg?.oc || [])], ocx: structuredClone(reg?.ocx || {}), oct: { ...(reg?.oct || {}) } }; limparForm(); dirty = false; renderLancar(); }
+function abrirDia(d) { const reg = store.dia(d); cur = { data: d, v: structuredClone(reg?.v || {}), oc: [...(reg?.oc || [])], ocx: structuredClone(reg?.ocx || {}), oct: { ...(reg?.oct || {}) } }; limparForm(); dirty = false; renderLancar(); }
 function trocarDia(d) { if (dirty && !confirm('Há alterações não salvas neste dia. Descartar?')) return false; abrirDia(d); return true; }
 function mudou() { dirty = true; atualizarTotal(); }
 
@@ -464,41 +457,11 @@ function renderOc() {
     : `<div class="ctl sm"><button data-x="${it.id}" data-d="-1" aria-label="Menos ${esc(it.nome)}">−</button><b>${contaX(form.x, it.id)}</b><button class="p" data-x="${it.id}" data-d="1" aria-label="Mais ${esc(it.nome)}">+</button></div>`}</div>`).join('');
   pintarBtn();
   $('#occancel').hidden = ocEdit == null;
-  infoOc(); renderFila();
+  infoOc();
   $('#oclist').innerHTML = cur.oc.map((o, i) => {
     const t = cur.oct[o], x = cur.ocx[o] || {}, v = valorOc(t, x);
     return `<div class="occard${o === ocEdit ? ' ed' : ''}"><button class="oce" data-i="${i}"><span><b>${esc(o)}</b> · ${t ? esc(curto(nomeItem(t))) : 'Outro'}</span>${Object.keys(x).length ? `<small>+ ${esc(extrasTxt(x))}</small>` : ''}${v ? `<span class="v">${eur(v)}</span>` : ''}</button><button class="del" data-del="${i}" aria-label="Remover ocorrência ${esc(o)}">×</button></div>`;
   }).join('');
-}
-/* ---- Importar a lista de concluídas do app de serviço ----
-   Linha do app: "20263391295 | I40-88-MEO Fibra | MEO | ... • 16 de dez. de 2026 10:00". O OCR às vezes lê o "I" como "1".
-   I1/I40 = instalação (Poste ou Interior é escolhido na mão); I8 = Alteração/Reposição (div15). Outros códigos: escolha na mão. */
-const MESES = { jan: 1, fev: 2, mar: 3, abr: 4, mai: 5, jun: 6, jul: 7, ago: 8, set: 9, out: 10, nov: 11, dez: 12 };
-const CODIGOS = { 1: 'Instalação', 40: 'Instalação', 8: 'div15' };
-function lerTarefas(txt) {
-  const re = /(\d{9,13})\s*[|│¦!]\s*[Il1|]?(\d{1,3})\s*-\s*\d+[\s\S]{0,200}?(\d{1,2})\s+de\s+([a-zç]{3})[a-zç]*\.?\s+de\s+(\d{4})/gi;
-  return [...txt.matchAll(re)].filter(m => MESES[m[4].toLowerCase()])
-    .map(m => ({ o: m[1], cod: +m[2], data: `${m[5]}-${String(MESES[m[4].toLowerCase()]).padStart(2, '0')}-${m[3].padStart(2, '0')}` }));
-}
-let fila = []; // tarefas importadas que ainda precisam do tipo (Poste/Interior) e extras
-function renderFila() {
-  $('#ocfila').innerHTML = fila.map((t, i) => `<button data-f="${i}"><b>${esc(t.o)}</b> · I${t.cod} ${esc(CODIGOS[t.cod] || '')}<br><small>toque para escolher tipo e extras</small></button>`).join('');
-}
-function importar() {
-  const ts = lerTarefas($('#imptxt').value);
-  if (!ts.length) return toast('Não achei tarefas no texto');
-  const data = ts[0].data, doDia = ts.filter(t => t.data === data);
-  if (data !== cur.data && !trocarDia(data)) return;
-  let novas = 0, div = 0;
-  for (const t of doDia) {
-    if (cur.oc.includes(t.o) || fila.some(f => f.o === t.o) || store.comOc(t.o).some(([x]) => x === t.o)) continue;
-    novas++;
-    if (CODIGOS[t.cod] === 'div15') { cur.oc.push(t.o); const e = cur.v.div15 ||= { q: 0, p: itemDe('div15')?.preco ?? 0 }; e.q = (e.q || 0) + 1; div++; }
-    else fila.push(t);
-  }
-  $('#imptxt').value = ''; $('.imp').open = false;
-  renderLancar(); if (div) mudou();
-  toast(`${brData(data)}: ${novas} nova(s)` + (doDia.length > novas ? `, ${doDia.length - novas} já lançada(s)` : '') + (ts.length > doDia.length ? ' · outros dias: importe separado' : ''));
 }
 // quantidade dos itens da ocorrência = contagem no dia; só mexe nos ids alterados para não apagar lançamento antigo feito com − +
 function recalcOc(ids) {
@@ -712,9 +675,6 @@ $('#dinput').onchange = e => { if (!e.target.value || !trocarDia(e.target.value)
 $('#salvar').onclick = salvar;
 $('#ocbtn').onclick = addOc;
 $('#occancel').onclick = () => { limparForm(); renderOc(); };
-$('#impbtn').onclick = importar;
-$('#ocfila').onclick = e => { const b = e.target.closest('button[data-f]'); if (!b) return;
-  const [t] = fila.splice(+b.dataset.f, 1); limparForm(); $('#ocin').value = t.o; renderOc(); $('#ocin').scrollIntoView({ block: 'center' }); };
 $('#ocin').onkeydown = e => { if (e.key === 'Enter') e.target.blur(); };
 $('#octipos').onclick = e => { const b = e.target.closest('button[data-t]'); if (b) { form.tipo = b.dataset.t; renderOc(); } };
 $('#ocext').oninput = e => { // metros: só atualiza o valor do botão para não perder o foco
@@ -795,10 +755,6 @@ function autoteste() {
     ocTxt({ ocx: { 1: { a: 2, b: 1 } } }, '1') === '1 (a ×2 + b)' && contaX({ a: 2 }, 'a') === 2 && contaX(undefined, 'a') === 0,
     ocTxt({ oct: { 1: 'zz' }, ocx: { 1: { a: 1 } } }, '1') === '1 - zz (a)' && ocTxt({}, '9') === '9',
     (() => { const d = { dias: { x: { ocx: { 7: ['equip', 'equip', 'wifi'] } } }, itens: [{ id: 'lacete' }] }; migrarV7(d); return JSON.stringify(d.dias.x.ocx[7]) === '{"equip":2,"wifi":1}' && d.itens[0].extra && d.versao === 7; })(),
-    (() => { // texto do print (com "I" lido como "1" pelo OCR)
-      const t = lerTarefas('Concluída\n20262838431 | I8-88-MEO Fibra | MEO |\n61AC01-A DOS CUNHADOS • 16 de dez. de\n2026 08:00 • 16 de dez. de 2026 12:00\nR PRINCIPAL 8\n20263391295 | 140-88-MEO Fibra | MEO | 61SR01 • 16 de dez. de 2026 10:00\n20263399635 | I1-88-MEO Fibra | MEO | • 2 de jan. de 2027 13:00');
-      return JSON.stringify(t) === JSON.stringify([{ o: '20262838431', cod: 8, data: '2026-12-16' }, { o: '20263391295', cod: 40, data: '2026-12-16' }, { o: '20263399635', cod: 1, data: '2027-01-02' }]);
-    })(),
     (() => { // v8+v9: troca só o Diversos; desfaz a tabela publicada por engano sem perder lançamentos
       const d = { dias: { x: { v: { div15: { q: 2, p: 15 }, wifi: { q: 1, p: 10.12 }, avaria: { q: 1, p: 15.62, t: 22 } } } },
         itens: [{ id: 'div15', cod: 'CL0203', nome: 'X', tipo: 'qtd', preco: 15, ativo: false }, { id: 'wifi', cod: 'CL0111', nome: 'Y', tipo: 'qtd', preco: 10.12, ativo: true, extra: true }, { id: 'antena', cod: 'CL0108', nome: 'A', tipo: 'qtd', preco: 15.02, ativo: true }] };
